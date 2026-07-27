@@ -1,0 +1,4 @@
+# Artifacts
+**/.vscode/*
+**/.idea/*
+**/__pycache__/*
