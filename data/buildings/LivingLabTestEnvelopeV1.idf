@@ -1,0 +1,766 @@
+!-Generator IDFEditor 1.55
+!-Option SortedOrder
+
+!-NOTE: All comments with '!-' are ignored by the IDFEditor and are generated automatically.
+!-      Use '!' comments if they need to be retained when using the IDFEditor.
+
+
+!-   ===========  ALL OBJECTS IN CLASS: VERSION ===========
+
+! Minimal.idf
+! Basic file description: This is a minimal configuration necessary to run.
+! Highlights: Illustrates minimal items necessary to perform run.
+! BUILDING, SURFACEGEOMETRY, LOCATION and DESIGNDAY (or RUNPERIOD) are the absolute minimal required input objects.
+! TIME STEP IN HOUR is included so as to not get warning error.
+! Including two design days, Run Control object and RunPeriod to facilitate use.
+! Although not incredibly useful, this could be used as a weather/solar calculator.
+! Simulation Location/Run: Denver is included.  Any could be used.
+! Building: None.
+!
+! Internal gains description: None.
+!
+! HVAC: None.
+Version,
+    26.1;                    !- Version Identifier
+
+
+!-   ===========  ALL OBJECTS IN CLASS: SIMULATIONCONTROL ===========
+
+SimulationControl,
+    No,                      !- Do Zone Sizing Calculation
+    No,                      !- Do System Sizing Calculation
+    No,                      !- Do Plant Sizing Calculation
+    No,                      !- Run Simulation for Sizing Periods
+    Yes,                     !- Run Simulation for Weather File Run Periods
+    No,                      !- Do HVAC Sizing Simulation for Sizing Periods
+    1;                       !- Maximum Number of HVAC Sizing Simulation Passes
+
+
+!-   ===========  ALL OBJECTS IN CLASS: BUILDING ===========
+
+Building,
+    LivingLab,               !- Name
+    0,                       !- North Axis {deg}
+    Suburbs,                 !- Terrain
+    0.04,                    !- Loads Convergence Tolerance Value {W}
+    0.40,                    !- Temperature Convergence Tolerance Value {deltaC}
+    FullExterior,            !- Solar Distribution
+    25,                      !- Maximum Number of Warmup Days
+    6;                       !- Minimum Number of Warmup Days
+
+
+!-   ===========  ALL OBJECTS IN CLASS: TIMESTEP ===========
+
+Timestep,
+    4;                       !- Number of Timesteps per Hour
+
+
+!-   ===========  ALL OBJECTS IN CLASS: SITE:LOCATION ===========
+
+Site:Location,
+    Padova.AP_VN_ITA Design_Conditions,  !- Name
+    45.40,                   !- Latitude {deg}
+    11.85,                   !- Longitude {deg}
+    1.00,                    !- Time Zone {hr}
+    14.00;                   !- Elevation {m}
+
+
+!-   ===========  ALL OBJECTS IN CLASS: RUNPERIOD ===========
+
+RunPeriod,
+    Run Period 1,            !- Name
+    1,                       !- Begin Month
+    1,                       !- Begin Day of Month
+    2025,                    !- Begin Year
+    12,                      !- End Month
+    31,                      !- End Day of Month
+    2025,                    !- End Year
+    ,                        !- Day of Week for Start Day
+    Yes,                     !- Use Weather File Holidays and Special Days
+    Yes,                     !- Use Weather File Daylight Saving Period
+    No,                      !- Apply Weekend Holiday Rule
+    Yes,                     !- Use Weather File Rain Indicators
+    Yes;                     !- Use Weather File Snow Indicators
+
+
+!-   ===========  ALL OBJECTS IN CLASS: SCHEDULETYPELIMITS ===========
+
+ScheduleTypeLimits,
+    Percentage,              !- Name
+    0,                       !- Lower Limit Value
+    1,                       !- Upper Limit Value
+    Continuous,              !- Numeric Type
+    Percent;                 !- Unit Type
+
+
+!-   ===========  ALL OBJECTS IN CLASS: SCHEDULE:COMPACT ===========
+
+Schedule:Compact,
+    AlwaysOn,                !- Name
+    Percentage,              !- Schedule Type Limits Name
+    THROUGH: 12/31,          !- Field 1
+    FOR: AllDays,            !- Field 2
+    Until: 24:00,            !- Field 3
+    1.0;                     !- Field 4
+
+
+!-   ===========  ALL OBJECTS IN CLASS: MATERIAL ===========
+
+Material,
+    Indoor_Plaster,          !- Name
+    Smooth,                  !- Roughness
+    0.015,                   !- Thickness {m}
+    0.7,                     !- Conductivity {W/m-K}
+    1700,                    !- Density {kg/m3}
+    1010,                    !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Hollow_Brick,            !- Name
+    Rough,                   !- Roughness
+    0.12,                    !- Thickness {m}
+    0.36,                    !- Conductivity {W/m-K}
+    1200,                    !- Density {kg/m3}
+    840,                     !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Poroton,                 !- Name
+    Rough,                   !- Roughness
+    0.2,                     !- Thickness {m}
+    0.28,                    !- Conductivity {W/m-K}
+    1300,                    !- Density {kg/m3}
+    1050,                    !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Outdoor_Plaster,         !- Name
+    Rough,                   !- Roughness
+    0.015,                   !- Thickness {m}
+    0.9,                     !- Conductivity {W/m-K}
+    1800,                    !- Density {kg/m3}
+    910,                     !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Hollow_Partition,        !- Name
+    Smooth,                  !- Roughness
+    0.1,                     !- Thickness {m}
+    0.3,                     !- Conductivity {W/m-K}
+    800,                     !- Density {kg/m3}
+    840,                     !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Parquet,                 !- Name
+    VerySmooth,              !- Roughness
+    0.015,                   !- Thickness {m}
+    0.15,                    !- Conductivity {W/m-K}
+    600,                     !- Density {kg/m3}
+    1500,                    !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Screed,                  !- Name
+    Smooth,                  !- Roughness
+    0.06,                    !- Thickness {m}
+    1.4,                     !- Conductivity {W/m-K}
+    2000,                    !- Density {kg/m3}
+    1000,                    !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Concrete_Slab,           !- Name
+    Rough,                   !- Roughness
+    0.25,                    !- Thickness {m}
+    0.45,                    !- Conductivity {W/m-K}
+    1800,                    !- Density {kg/m3}
+    920,                     !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Semisolid_Brickwork,     !- Name
+    Rough,                   !- Roughness
+    0.2,                     !- Thickness {m}
+    0.4,                     !- Conductivity {W/m-K}
+    1200,                    !- Density {kg/m3}
+    840,                     !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Rock_Wool,               !- Name
+    Rough,                   !- Roughness
+    0.08,                    !- Thickness {m}
+    0.046,                   !- Conductivity {W/m-K}
+    75,                      !- Density {kg/m3}
+    840,                     !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Pitched_Roof,            !- Name
+    Rough,                   !- Roughness
+    0.2,                     !- Thickness {m}
+    0.5,                     !- Conductivity {W/m-K}
+    22,                      !- Density {kg/m3}
+    1050,                    !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Roof_Tiles,              !- Name
+    Rough,                   !- Roughness
+    0.05,                    !- Thickness {m}
+    1.2,                     !- Conductivity {W/m-K}
+    2300,                    !- Density {kg/m3}
+    1000,                    !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    Steel_Facing,            !- Name
+    Smooth,                  !- Roughness
+    0.002,                   !- Thickness {m}
+    50,                      !- Conductivity {W/m-K}
+    7800,                    !- Density {kg/m3}
+    450,                     !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+Material,
+    PU_Insolation,           !- Name
+    MediumRough,             !- Roughness
+    0.045,                   !- Thickness {m}
+    0.028,                   !- Conductivity {W/m-K}
+    40,                      !- Density {kg/m3}
+    1400,                    !- Specific Heat {J/kg-K}
+    0.9,                     !- Thermal Absorptance
+    0.7,                     !- Solar Absorptance
+    0.7;                     !- Visible Absorptance
+
+
+!-   ===========  ALL OBJECTS IN CLASS: MATERIAL:AIRGAP ===========
+
+Material:AirGap,
+    AtticLikeAirGap,         !- Name
+    0.2;                     !- Thermal Resistance {m2-K/W}
+
+
+!-   ===========  ALL OBJECTS IN CLASS: WINDOWMATERIAL:SIMPLEGLAZINGSYSTEM ===========
+
+WindowMaterial:SimpleGlazingSystem,
+    DoubleGlazing_Argon,     !- Name
+    1.3,                     !- U-Factor {W/m2-K}
+    0.55,                    !- Solar Heat Gain Coefficient
+    0.75;                    !- Visible Transmittance
+
+
+!-   ===========  ALL OBJECTS IN CLASS: CONSTRUCTION ===========
+
+Construction,
+    ExternalWall,            !- Name
+    Outdoor_Plaster,         !- Outside Layer
+    Poroton,                 !- Layer 2
+    Hollow_Brick,            !- Layer 3
+    Indoor_Plaster;          !- Layer 4
+
+Construction,
+    InternalWall,            !- Name
+    Indoor_Plaster,          !- Outside Layer
+    Hollow_Partition,        !- Layer 2
+    Indoor_Plaster;          !- Layer 3
+
+Construction,
+    Floor,                   !- Name
+    Indoor_Plaster,          !- Outside Layer
+    Concrete_Slab,           !- Layer 2
+    Screed,                  !- Layer 3
+    Parquet;                 !- Layer 4
+
+Construction,
+    RoofAndCeiling,          !- Name
+    Roof_Tiles,              !- Outside Layer
+    Pitched_Roof,            !- Layer 2
+    AtticLikeAirGap,         !- Layer 3
+    Rock_Wool,               !- Layer 4
+    Concrete_Slab,           !- Layer 5
+    Indoor_Plaster;          !- Layer 6
+
+Construction,
+    Window,                  !- Name
+    DoubleGlazing_Argon;     !- Outside Layer
+
+Construction,
+    FrontDoor,               !- Name
+    Steel_Facing,            !- Outside Layer
+    PU_Insolation,           !- Layer 2
+    Steel_Facing;            !- Layer 3
+
+
+!-   ===========  ALL OBJECTS IN CLASS: GLOBALGEOMETRYRULES ===========
+
+GlobalGeometryRules,
+    UpperLeftCorner,         !- Starting Vertex Position
+    CounterClockWise,        !- Vertex Entry Direction
+    World;                   !- Coordinate System
+
+
+!-   ===========  ALL OBJECTS IN CLASS: ZONE ===========
+
+Zone,
+    LivingLab,               !- Name
+    ,                        !- Direction of Relative North {deg}
+    0,                       !- X Origin {m}
+    0,                       !- Y Origin {m}
+    0,                       !- Z Origin {m}
+    1,                       !- Type
+    1,                       !- Multiplier
+    3.05,                    !- Ceiling Height {m}
+    autocalculate,           !- Volume {m3}
+    autocalculate,           !- Floor Area {m2}
+    ,                        !- Zone Inside Convection Algorithm
+    ,                        !- Zone Outside Convection Algorithm
+    Yes;                     !- Part of Total Floor Area
+
+
+!-   ===========  ALL OBJECTS IN CLASS: BUILDINGSURFACE:DETAILED ===========
+
+BuildingSurface:Detailed,
+    SouthExternalWall,       !- Name
+    Wall,                    !- Surface Type
+    ExternalWall,            !- Construction Name
+    LivingLab,               !- Zone Name
+    ,                        !- Space Name
+    Outdoors,                !- Outside Boundary Condition
+    ,                        !- Outside Boundary Condition Object
+    SunExposed,              !- Sun Exposure
+    WindExposed,             !- Wind Exposure
+    autocalculate,           !- View Factor to Ground
+    4,                       !- Number of Vertices
+    0,                       !- Vertex 1 X-coordinate {m}
+    0,                       !- Vertex 1 Y-coordinate {m}
+    3.05,                    !- Vertex 1 Z-coordinate {m}
+    0,                       !- Vertex 2 X-coordinate {m}
+    0,                       !- Vertex 2 Y-coordinate {m}
+    0,                       !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    0,                       !- Vertex 3 Y-coordinate {m}
+    0,                       !- Vertex 3 Z-coordinate {m}
+    7.95,                    !- Vertex 4 X-coordinate {m}
+    0,                       !- Vertex 4 Y-coordinate {m}
+    3.05;                    !- Vertex 4 Z-coordinate {m}
+
+BuildingSurface:Detailed,
+    WestExternalWall,        !- Name
+    Wall,                    !- Surface Type
+    ExternalWall,            !- Construction Name
+    LivingLab,               !- Zone Name
+    ,                        !- Space Name
+    Outdoors,                !- Outside Boundary Condition
+    ,                        !- Outside Boundary Condition Object
+    SunExposed,              !- Sun Exposure
+    WindExposed,             !- Wind Exposure
+    autocalculate,           !- View Factor to Ground
+    4,                       !- Number of Vertices
+    0,                       !- Vertex 1 X-coordinate {m}
+    8.84,                    !- Vertex 1 Y-coordinate {m}
+    3.05,                    !- Vertex 1 Z-coordinate {m}
+    0,                       !- Vertex 2 X-coordinate {m}
+    8.84,                    !- Vertex 2 Y-coordinate {m}
+    0,                       !- Vertex 2 Z-coordinate {m}
+    0,                       !- Vertex 3 X-coordinate {m}
+    0,                       !- Vertex 3 Y-coordinate {m}
+    0,                       !- Vertex 3 Z-coordinate {m}
+    0,                       !- Vertex 4 X-coordinate {m}
+    0,                       !- Vertex 4 Y-coordinate {m}
+    3.05;                    !- Vertex 4 Z-coordinate {m}
+
+BuildingSurface:Detailed,
+    NorthExternalWall,       !- Name
+    Wall,                    !- Surface Type
+    ExternalWall,            !- Construction Name
+    LivingLab,               !- Zone Name
+    ,                        !- Space Name
+    Outdoors,                !- Outside Boundary Condition
+    ,                        !- Outside Boundary Condition Object
+    SunExposed,              !- Sun Exposure
+    WindExposed,             !- Wind Exposure
+    autocalculate,           !- View Factor to Ground
+    4,                       !- Number of Vertices
+    7.95,                    !- Vertex 1 X-coordinate {m}
+    8.84,                    !- Vertex 1 Y-coordinate {m}
+    3.05,                    !- Vertex 1 Z-coordinate {m}
+    7.95,                    !- Vertex 2 X-coordinate {m}
+    8.84,                    !- Vertex 2 Y-coordinate {m}
+    0,                       !- Vertex 2 Z-coordinate {m}
+    0,                       !- Vertex 3 X-coordinate {m}
+    8.84,                    !- Vertex 3 Y-coordinate {m}
+    0,                       !- Vertex 3 Z-coordinate {m}
+    0,                       !- Vertex 4 X-coordinate {m}
+    8.84,                    !- Vertex 4 Y-coordinate {m}
+    3.05;                    !- Vertex 4 Z-coordinate {m}
+
+BuildingSurface:Detailed,
+    EastExternalWall,        !- Name
+    Wall,                    !- Surface Type
+    ExternalWall,            !- Construction Name
+    LivingLab,               !- Zone Name
+    ,                        !- Space Name
+    Outdoors,                !- Outside Boundary Condition
+    ,                        !- Outside Boundary Condition Object
+    SunExposed,              !- Sun Exposure
+    WindExposed,             !- Wind Exposure
+    autocalculate,           !- View Factor to Ground
+    4,                       !- Number of Vertices
+    7.95,                    !- Vertex 1 X-coordinate {m}
+    0,                       !- Vertex 1 Y-coordinate {m}
+    3.05,                    !- Vertex 1 Z-coordinate {m}
+    7.95,                    !- Vertex 2 X-coordinate {m}
+    0,                       !- Vertex 2 Y-coordinate {m}
+    0,                       !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    8.84,                    !- Vertex 3 Y-coordinate {m}
+    0,                       !- Vertex 3 Z-coordinate {m}
+    7.95,                    !- Vertex 4 X-coordinate {m}
+    8.84,                    !- Vertex 4 Y-coordinate {m}
+    3.05;                    !- Vertex 4 Z-coordinate {m}
+
+BuildingSurface:Detailed,
+    IndoorFloor,             !- Name
+    Floor,                   !- Surface Type
+    Floor,                   !- Construction Name
+    LivingLab,               !- Zone Name
+    ,                        !- Space Name
+    Adiabatic,               !- Outside Boundary Condition
+    ,                        !- Outside Boundary Condition Object
+    NoSun,                   !- Sun Exposure
+    NoWind,                  !- Wind Exposure
+    autocalculate,           !- View Factor to Ground
+    4,                       !- Number of Vertices
+    0,                       !- Vertex 1 X-coordinate {m}
+    8.84,                    !- Vertex 1 Y-coordinate {m}
+    0,                       !- Vertex 1 Z-coordinate {m}
+    7.95,                    !- Vertex 2 X-coordinate {m}
+    8.84,                    !- Vertex 2 Y-coordinate {m}
+    0,                       !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    0,                       !- Vertex 3 Y-coordinate {m}
+    0,                       !- Vertex 3 Z-coordinate {m}
+    0,                       !- Vertex 4 X-coordinate {m}
+    0,                       !- Vertex 4 Y-coordinate {m}
+    0;                       !- Vertex 4 Z-coordinate {m}
+
+BuildingSurface:Detailed,
+    RoofAndCeiling,          !- Name
+    Roof,                    !- Surface Type
+    RoofAndCeiling,          !- Construction Name
+    LivingLab,               !- Zone Name
+    ,                        !- Space Name
+    Outdoors,                !- Outside Boundary Condition
+    ,                        !- Outside Boundary Condition Object
+    SunExposed,              !- Sun Exposure
+    WindExposed,             !- Wind Exposure
+    autocalculate,           !- View Factor to Ground
+    4,                       !- Number of Vertices
+    0,                       !- Vertex 1 X-coordinate {m}
+    8.84,                    !- Vertex 1 Y-coordinate {m}
+    3.05,                    !- Vertex 1 Z-coordinate {m}
+    0,                       !- Vertex 2 X-coordinate {m}
+    0,                       !- Vertex 2 Y-coordinate {m}
+    3.05,                    !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    0,                       !- Vertex 3 Y-coordinate {m}
+    3.05,                    !- Vertex 3 Z-coordinate {m}
+    7.95,                    !- Vertex 4 X-coordinate {m}
+    8.84,                    !- Vertex 4 Y-coordinate {m}
+    3.05;                    !- Vertex 4 Z-coordinate {m}
+
+
+!-   ===========  ALL OBJECTS IN CLASS: FENESTRATIONSURFACE:DETAILED ===========
+
+FenestrationSurface:Detailed,
+    FrontDoor,               !- Name
+    Door,                    !- Surface Type
+    FrontDoor,               !- Construction Name
+    EastExternalWall,        !- Building Surface Name
+    ,                        !- Outside Boundary Condition Object
+    autocalculate,           !- View Factor to Ground
+    ,                        !- Frame and Divider Name
+    1,                       !- Multiplier
+    4,                       !- Number of Vertices
+    7.95,                    !- Vertex 1 X-coordinate {m}
+    7.03,                    !- Vertex 1 Y-coordinate {m}
+    2.24,                    !- Vertex 1 Z-coordinate {m}
+    7.95,                    !- Vertex 2 X-coordinate {m}
+    7.03,                    !- Vertex 2 Y-coordinate {m}
+    0,                       !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    8.78,                    !- Vertex 3 Y-coordinate {m}
+    0,                       !- Vertex 3 Z-coordinate {m}
+    7.95,                    !- Vertex 4 X-coordinate {m}
+    8.78,                    !- Vertex 4 Y-coordinate {m}
+    2.24;                    !- Vertex 4 Z-coordinate {m}
+
+FenestrationSurface:Detailed,
+    Window_RR,               !- Name
+    Window,                  !- Surface Type
+    Window,                  !- Construction Name
+    EastExternalWall,        !- Building Surface Name
+    ,                        !- Outside Boundary Condition Object
+    autocalculate,           !- View Factor to Ground
+    Window_PVC_Frame,        !- Frame and Divider Name
+    1,                       !- Multiplier
+    4,                       !- Number of Vertices
+    7.95,                    !- Vertex 1 X-coordinate {m}
+    1.32,                    !- Vertex 1 Y-coordinate {m}
+    2.5,                     !- Vertex 1 Z-coordinate {m}
+    7.95,                    !- Vertex 2 X-coordinate {m}
+    1.32,                    !- Vertex 2 Y-coordinate {m}
+    1,                       !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    3.12,                    !- Vertex 3 Y-coordinate {m}
+    1,                       !- Vertex 3 Z-coordinate {m}
+    7.95,                    !- Vertex 4 X-coordinate {m}
+    3.12,                    !- Vertex 4 Y-coordinate {m}
+    2.5;                     !- Vertex 4 Z-coordinate {m}
+
+FenestrationSurface:Detailed,
+    Window_VR,               !- Name
+    Window,                  !- Surface Type
+    Window,                  !- Construction Name
+    WestExternalWall,        !- Building Surface Name
+    ,                        !- Outside Boundary Condition Object
+    autocalculate,           !- View Factor to Ground
+    Window_PVC_Frame,        !- Frame and Divider Name
+    1,                       !- Multiplier
+    4,                       !- Number of Vertices
+    0,                       !- Vertex 1 X-coordinate {m}
+    3.54,                    !- Vertex 1 Y-coordinate {m}
+    2.5,                     !- Vertex 1 Z-coordinate {m}
+    0,                       !- Vertex 2 X-coordinate {m}
+    3.54,                    !- Vertex 2 Y-coordinate {m}
+    1,                       !- Vertex 2 Z-coordinate {m}
+    0,                       !- Vertex 3 X-coordinate {m}
+    1.74,                    !- Vertex 3 Y-coordinate {m}
+    1,                       !- Vertex 3 Z-coordinate {m}
+    0,                       !- Vertex 4 X-coordinate {m}
+    1.74,                    !- Vertex 4 Y-coordinate {m}
+    2.5;                     !- Vertex 4 Z-coordinate {m}
+
+FenestrationSurface:Detailed,
+    Window_ER,               !- Name
+    Window,                  !- Surface Type
+    Window,                  !- Construction Name
+    WestExternalWall,        !- Building Surface Name
+    ,                        !- Outside Boundary Condition Object
+    autocalculate,           !- View Factor to Ground
+    Window_PVC_Frame,        !- Frame and Divider Name
+    1,                       !- Multiplier
+    4,                       !- Number of Vertices
+    0,                       !- Vertex 1 X-coordinate {m}
+    7.78,                    !- Vertex 1 Y-coordinate {m}
+    2.5,                     !- Vertex 1 Z-coordinate {m}
+    0,                       !- Vertex 2 X-coordinate {m}
+    7.78,                    !- Vertex 2 Y-coordinate {m}
+    1,                       !- Vertex 2 Z-coordinate {m}
+    0,                       !- Vertex 3 X-coordinate {m}
+    5.98,                    !- Vertex 3 Y-coordinate {m}
+    1,                       !- Vertex 3 Z-coordinate {m}
+    0,                       !- Vertex 4 X-coordinate {m}
+    5.98,                    !- Vertex 4 Y-coordinate {m}
+    2.5;                     !- Vertex 4 Z-coordinate {m}
+
+FenestrationSurface:Detailed,
+    Window_Bath,             !- Name
+    Window,                  !- Surface Type
+    Window,                  !- Construction Name
+    EastExternalWall,        !- Building Surface Name
+    ,                        !- Outside Boundary Condition Object
+    autocalculate,           !- View Factor to Ground
+    Window_PVC_Frame,        !- Frame and Divider Name
+    1,                       !- Multiplier
+    4,                       !- Number of Vertices
+    7.95,                    !- Vertex 1 X-coordinate {m}
+    4.13,                    !- Vertex 1 Y-coordinate {m}
+    2.5,                     !- Vertex 1 Z-coordinate {m}
+    7.95,                    !- Vertex 2 X-coordinate {m}
+    4.13,                    !- Vertex 2 Y-coordinate {m}
+    1,                       !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    5.03,                    !- Vertex 3 Y-coordinate {m}
+    1,                       !- Vertex 3 Z-coordinate {m}
+    7.95,                    !- Vertex 4 X-coordinate {m}
+    5.03,                    !- Vertex 4 Y-coordinate {m}
+    2.5;                     !- Vertex 4 Z-coordinate {m}
+
+FenestrationSurface:Detailed,
+    Window_TR,               !- Name
+    Window,                  !- Surface Type
+    Window,                  !- Construction Name
+    EastExternalWall,        !- Building Surface Name
+    ,                        !- Outside Boundary Condition Object
+    autocalculate,           !- View Factor to Ground
+    Window_PVC_Frame,        !- Frame and Divider Name
+    1,                       !- Multiplier
+    4,                       !- Number of Vertices
+    7.95,                    !- Vertex 1 X-coordinate {m}
+    5.66,                    !- Vertex 1 Y-coordinate {m}
+    2.5,                     !- Vertex 1 Z-coordinate {m}
+    7.95,                    !- Vertex 2 X-coordinate {m}
+    5.66,                    !- Vertex 2 Y-coordinate {m}
+    1,                       !- Vertex 2 Z-coordinate {m}
+    7.95,                    !- Vertex 3 X-coordinate {m}
+    6.56,                    !- Vertex 3 Y-coordinate {m}
+    1,                       !- Vertex 3 Z-coordinate {m}
+    7.95,                    !- Vertex 4 X-coordinate {m}
+    6.56,                    !- Vertex 4 Y-coordinate {m}
+    2.5;                     !- Vertex 4 Z-coordinate {m}
+
+
+!-   ===========  ALL OBJECTS IN CLASS: WINDOWPROPERTY:FRAMEANDDIVIDER ===========
+
+WindowProperty:FrameAndDivider,
+    Window_PVC_Frame,        !- Name
+    0.08,                    !- Frame Width {m}
+    0,                       !- Frame Outside Projection {m}
+    0,                       !- Frame Inside Projection {m}
+    1.6,                     !- Frame Conductance {W/m2-K}
+    0.85,                    !- Ratio of Frame-Edge Glass Conductance to Center-Of-Glass Conductance
+    0.9,                     !- Frame Solar Absorptance
+    0.9,                     !- Frame Visible Absorptance
+    0.9,                     !- Frame Thermal Hemispherical Emissivity
+    DividedLite,             !- Divider Type
+    ,                        !- Divider Width {m}
+    ,                        !- Number of Horizontal Dividers
+    ,                        !- Number of Vertical Dividers
+    ,                        !- Divider Outside Projection {m}
+    ,                        !- Divider Inside Projection {m}
+    ,                        !- Divider Conductance {W/m2-K}
+    1,                       !- Ratio of Divider-Edge Glass Conductance to Center-Of-Glass Conductance
+    ,                        !- Divider Solar Absorptance
+    ,                        !- Divider Visible Absorptance
+    0.9,                     !- Divider Thermal Hemispherical Emissivity
+    ,                        !- Outside Reveal Solar Absorptance
+    ,                        !- Inside Sill Depth {m}
+    ,                        !- Inside Sill Solar Absorptance
+    ,                        !- Inside Reveal Depth {m}
+    ,                        !- Inside Reveal Solar Absorptance
+    CurtainWall;             !- NFRC Product Type for Assembly Calculations
+
+
+!-   ===========  ALL OBJECTS IN CLASS: INTERNALMASS ===========
+
+InternalMass,
+    VR_RR_Divider,           !- Name
+    InternalWall,            !- Construction Name
+    LivingLab,               !- Zone or ZoneList Name
+    ,                        !- Space or SpaceList Name
+    20.86;                   !- Surface Area {m2}
+
+InternalMass,
+    ER_DR_Divider,           !- Name
+    InternalWall,            !- Construction Name
+    LivingLab,               !- Zone or ZoneList Name
+    ,                        !- Space or SpaceList Name
+    22.14;                   !- Surface Area {m2}
+
+InternalMass,
+    ER_Hall_Divider,         !- Name
+    InternalWall,            !- Construction Name
+    LivingLab,               !- Zone or ZoneList Name
+    ,                        !- Space or SpaceList Name
+    25.62;                   !- Surface Area {m2}
+
+InternalMass,
+    Hall_Bath_Divider,       !- Name
+    InternalWall,            !- Construction Name
+    LivingLab,               !- Zone or ZoneList Name
+    ,                        !- Space or SpaceList Name
+    15.56;                   !- Surface Area {m2}
+
+InternalMass,
+    Bath_TR_Divider,         !- Name
+    InternalWall,            !- Construction Name
+    LivingLab,               !- Zone or ZoneList Name
+    ,                        !- Space or SpaceList Name
+    15.56;                   !- Surface Area {m2}
+
+InternalMass,
+    TR_RR_Divider,           !- Name
+    InternalWall,            !- Construction Name
+    LivingLab,               !- Zone or ZoneList Name
+    ,                        !- Space or SpaceList Name
+    15.56;                   !- Surface Area {m2}
+
+
+!-   ===========  ALL OBJECTS IN CLASS: ZONEINFILTRATION:DESIGNFLOWRATE ===========
+
+ZoneInfiltration:DesignFlowRate,
+    LivingLab_Infiltration,  !- Name
+    LivingLab,               !- Zone or ZoneList or Space or SpaceList Name
+    AlwaysOn,                !- Schedule Name
+    AirChanges/Hour,         !- Design Flow Rate Calculation Method
+    ,                        !- Design Flow Rate {m3/s}
+    ,                        !- Flow Rate per Floor Area {m3/s-m2}
+    ,                        !- Flow Rate per Exterior Surface Area {m3/s-m2}
+    0.3,                     !- Air Changes per Hour {1/hr}
+    1,                       !- Constant Term Coefficient
+    ,                        !- Temperature Term Coefficient
+    ,                        !- Velocity Term Coefficient
+    ,                        !- Velocity Squared Term Coefficient
+    Outdoor;                 !- Density Basis
+
+
+!-   ===========  ALL OBJECTS IN CLASS: OUTPUT:VARIABLEDICTIONARY ===========
+
+Output:VariableDictionary,
+    Regular;                 !- Key Field
+
+
+!-   ===========  ALL OBJECTS IN CLASS: OUTPUT:TABLE:SUMMARYREPORTS ===========
+
+Output:Table:SummaryReports,
+    AllSummary;              !- Report 1 Name
+
+
+!-   ===========  ALL OBJECTS IN CLASS: OUTPUTCONTROL:TABLE:STYLE ===========
+
+OutputControl:Table:Style,
+    HTML;                    !- Column Separator
+
+
+!-   ===========  ALL OBJECTS IN CLASS: OUTPUT:VARIABLE ===========
+
+Output:Variable,
+    *,                       !- Key Value
+    Zone Air Temperature,    !- Variable Name
+    Hourly;                  !- Reporting Frequency
+
+
+!-   ===========  ALL OBJECTS IN CLASS: OUTPUT:DIAGNOSTICS ===========
+
+Output:Diagnostics,
+    DisplayExtraWarnings;    !- Key 1
+
