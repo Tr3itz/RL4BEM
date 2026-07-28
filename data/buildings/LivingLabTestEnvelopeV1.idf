@@ -21,7 +21,7 @@
 !
 ! HVAC: None.
 Version,
-    26.1;                    !- Version Identifier
+    25.2;                    !- Version Identifier
 
 
 !-   ===========  ALL OBJECTS IN CLASS: SIMULATIONCONTROL ===========
@@ -733,6 +733,24 @@ ZoneInfiltration:DesignFlowRate,
     Outdoor;                 !- Density Basis
 
 
+!-   ===========  ALL OBJECTS IN CLASS: OTHEREQUIPMENT ===========    
+
+OtherEquipment,
+    LivingLab_Thermal_Demand,   !- Name
+    Electricity,                !- FuelType
+    LivingLab,                  !- Zone or ZoneList Name
+    AlwaysOn,                   !- Schedule Name
+    EquipmentLevel,             !- Design Level Calculation Method    
+    0.0,                        !- Design Level {W}
+    0.0,                        !- Power per Floor Area {W/m2}
+    0.0,                        !- Power per Person {W/person}
+    0.0,                        !- Fraction Latent
+    0.0,                        !- Fraction Radiant
+    0.0,                        !- Fraction Lost
+    0.0,                        !- Carbon Diozide Generation Rate {m3/s-W}
+    General;                    !- End-Use Category
+    
+
 !-   ===========  ALL OBJECTS IN CLASS: OUTPUT:VARIABLEDICTIONARY ===========
 
 Output:VariableDictionary,
@@ -757,6 +775,21 @@ Output:Variable,
     *,                       !- Key Value
     Zone Air Temperature,    !- Variable Name
     Hourly;                  !- Reporting Frequency
+
+Output:Variable,
+    *,                          !- Key Value
+    Zone Air Relative Humidity, !- Variable Name
+    Hourly;                     !- Reporting Frequency
+
+Output:Variable,
+    *,                                      !- Key Value
+    Site Outdoor Air Drybulb Temperature,   !- Variable Name
+    Hourly;                                 !- Reporting Frequency
+
+Output:Variable,
+    *,                                  !- Key Value
+    Site Outdoor Air Relative Humidity, !- Variable Name
+    Hourly;                             !- Reporting Frequency
 
 
 !-   ===========  ALL OBJECTS IN CLASS: OUTPUT:DIAGNOSTICS ===========
