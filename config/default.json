@@ -1,0 +1,72 @@
+{
+    "seed": 42,
+    "ep_kwargs": {
+        "ep_path": "/opt/EnergyPlusV25-2-0",
+        "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
+        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw",
+        "out_dir": "./ep_output"
+    },
+    "observations_metadata": {
+        "hour": {
+            "active": true,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 24
+            }
+        },
+        "day_of_week": {
+            "active": true,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 7
+            }
+        },
+        "day_of_month": {
+            "active": true,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 31
+            }
+        },
+        "month": {
+            "active": true,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 12
+            }
+        },
+        "indoor_dry_bulb_temperature": {
+            "active": true,
+            "normalization_metadata": {
+                "min": -20.0,
+                "max": 60.0
+            }
+        },
+        "indoor_relative_humidity": {
+            "active": true,
+            "normalization_metadata": {
+                "min": 0.0,
+                "max": 100.0
+            }
+        },
+        "outdoor_dry_bulb_temperature": {
+            "active": true,
+            "normalization_metadata": {
+                "min": -20.0,
+                "max": 60.0
+            }
+        },
+        "outdoor_relative_humidity": {
+            "active": true,
+            "normalization_metadata": {
+                "min": -0.0,
+                "max": 100.0
+            }
+        }
+    },
+    "periodic_normalization": false
+}
