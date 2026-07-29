@@ -42,8 +42,6 @@ class EnergyPlusRunner:
         # EnergyPlus thread
         self.state: Optional[Any] = None
         self.ep_thread: Optional[threading.Thread] = None
-        self.simulation_started = False
-        self.simulation_ended = False
 
     @property
     def building_idf(self) -> str:
@@ -73,6 +71,16 @@ class EnergyPlusRunner:
     def actuator_handle(self) -> Optional[int]:
         return self._actuator_handle
 
+    @property
+    def simulation_started(self) -> bool:
+        """Flag for indicating that EnergyPlus started simulating."""
+        return getattr(self, '_simulation_started', False)
+
+    @property
+    def simulation_ended(self) -> bool:
+        """Flag for indicating that EnergyPlus ended the current simulation."""
+        return getattr(self, '_simulation_ended', False)
+
     @building_idf.setter
     def building_idf(self, path: str):
         assert os.path.exists(path), f"Invalid path to building IDF file {path}."
@@ -99,6 +107,16 @@ class EnergyPlusRunner:
         assert handle >= 0, "No handle found for actuator."
         self._actuator_handle = handle
 
+    @simulation_started.setter
+    def simulation_started(self, flag: bool):
+        assert self.simulation_started != flag, f'Invalid flag assignment: self._simulation_started={self.simulation_started} == flag={flag}.'
+        self._simulation_started = flag
+
+    @simulation_ended.setter
+    def simulation_ended(self, flag: bool):
+        assert self.simulation_ended != flag, f'Invalid flag assignment: self._simulation_ended={self.simulation_ended} == flag={flag}.'
+        self._simulation_ended = flag
+
     def start(self):
         """Start EnergyPlus backgorund thread."""
         self.ep_thread = threading.Thread(target=self._run_ep, daemon=True)
@@ -107,7 +125,7 @@ class EnergyPlusRunner:
 
     def stop(self):
         """Safely terminate EnergyPlus process."""
-        # Put None action in the queue
+        # Stop EnergyPlus background process
         if self.ep_thread is not None and self.ep_thread.is_alive():
             self.action_queue.put(None)
             self.ep_thread.join(timeout=2.0)
@@ -116,6 +134,10 @@ class EnergyPlusRunner:
         if self.state is not None:
             self.api.state_manager.delete_state(self.state)
             self.state = None
+
+        # Reset simulation variables
+        self.simulation_started = False
+        self.simulation_ended = False
 
     def _register_handles(self, state: Any):
         # Observation Handles
@@ -139,6 +161,22 @@ class EnergyPlusRunner:
             state, 'OtherEquipment', 'Power Level', 'LivingLab_Thermal_Demand'
         )
 
+    def _get_observations_data(self, state: Any=None) -> Dict[str, float]:
+        state = state if state is not None else self.state
+        assert state is not None, "Cannot query EnergyPlus without state."
+
+        # Query EnergyPlus
+        return {
+            'hour': self.api.exchange.hour(state),
+            'day_of_week': self.api.exchange.day_of_week(state),
+            'day_of_month': self.api.exchange.day_of_month(state),
+            'month': self.api.exchange.month(state),
+            'indoor_dry_bulb_temperature': self.api.exchange.get_variable_value(state, self.var_handles['indoor_dry_bulb_temperature']),
+            'indoor_relative_humidity': self.api.exchange.get_variable_value(state, self.var_handles['indoor_relative_humidity']),
+            'outdoor_dry_bulb_temperature': self.api.exchange.get_variable_value(state, self.var_handles['outdoor_dry_bulb_temperature']),
+            'outdoor_relative_humidity': self.api.exchange.get_variable_value(state, self.var_handles['outdoor_relative_humidity']),
+        }
+
     def _run_ep(self):
         self.state = self.api.state_manager.new_state()
 
@@ -154,11 +192,11 @@ class EnergyPlusRunner:
             self._building_idf
         ]
         self.api.runtime.run_energyplus(self.state, args)
-        print("[EnergyPlusRunner.start()] Started EnergyPlus simulation")
 
         # End of simulation
         self.simulation_ended = True
-        self.obs_queue.put(None)
+        final_obs = self._get_observations_data()
+        self.obs_queue.put(final_obs)
 
     def _timestep_callback(self, state: Any):
         if not self.api.exchange.warmup_flag(state):
@@ -167,19 +205,10 @@ class EnergyPlusRunner:
                 self.simulation_started = True
 
             # Query the current state of the building
-            obs = {
-                'hour': self.api.exchange.hour(self.state),
-                'day': self.api.exchange.day_of_month(self.state),
-                'month': self.api.exchange.month(self.state),
-                'indoor_dry_bulb_temperature': self.api.exchange.get_variable_value(state, self.var_handles['indoor_dry_bulb_temperature']),
-                'indoor_relative_humidity': self.api.exchange.get_variable_value(state, self.var_handles['indoor_relative_humidity']),
-                'outdoor_dry_bulb_temperature': self.api.exchange.get_variable_value(state, self.var_handles['outdoor_dry_bulb_temperature']),
-                'outdoor_relative_humidity': self.api.exchange.get_variable_value(state, self.var_handles['outdoor_relative_humidity']),
-            }
+            obs = self._get_observations_data(state)
 
             # Send observations to the Gym env via the queue
             self.obs_queue.put(obs)
-            print(f"[EnergyPlusRunner.start()] Put observation in queue.")
 
             # Wait for the action signal from the Gym env
             action = self.action_queue.get()
