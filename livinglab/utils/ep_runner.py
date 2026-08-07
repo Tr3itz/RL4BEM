@@ -1,8 +1,10 @@
 import os, sys
 import threading
 import queue
-import time
-from typing import Any, Optional, Dict
+from eppy.modeleditor import IDF
+from typing import Any, Optional, Tuple, Dict, Mapping
+
+from livinglab.utils.functions import UtilsFunctions
 
 
 class EnergyPlusRunner:
@@ -20,20 +22,31 @@ class EnergyPlusRunner:
     :param out_dir: Directory to store output EnergyPlus simulation results.
     :type out_dir: str
     """ 
-    def __init__(self, ep_path: str, building_idf: str, weather_epw: str, out_dir: str):
+    def __init__(
+            self, 
+            ep_path: str, 
+            building_idf: str, 
+            weather_epw: str, 
+            out_dir: str, 
+            rp_start: Optional[Mapping[str, int]]=None,
+            rp_end: Optional[Mapping[str, int]]=None
+        ):
         # Link to EnergyPlus API
-        assert os.path.exists(ep_path), f"EnergyPlus distro at {ep_path} not found."
+        self.ep_path = ep_path
         try:
-            sys.path.insert(0, ep_path)
+            sys.path.insert(0, self._ep_path)
             from pyenergyplus.api import EnergyPlusAPI
         except ImportError:
-            raise ImportError(f"EnergyPlus API is not accessible from installation path {ep_path}.")
+            raise ImportError(f"EnergyPlus API is not accessible from installation path {self._ep_path}.")
 
         # EnergyPlus
         self.api = EnergyPlusAPI()
         self.building_idf = building_idf
         self.weather_epw = weather_epw
         self.out_dir = out_dir
+
+        # Run period
+        self._set_run_period(rp_start=rp_start, rp_end=rp_end)
 
         # Synchronization queues
         self.obs_queue = queue.Queue(maxsize=1)
@@ -44,6 +57,11 @@ class EnergyPlusRunner:
         self.ep_thread: Optional[threading.Thread] = None
 
     @property
+    def ep_path(self) -> str:
+        """Path to the EnergyPlus distro."""
+        return self._ep_path
+
+    @property
     def building_idf(self) -> str:
         """Path to the IDF file of the building to simulate."""
         return self._building_idf
@@ -52,6 +70,16 @@ class EnergyPlusRunner:
     def weather_epw(self) -> str:
         """Path to the EPW weather data file."""
         return self._weather_epw
+
+    @property
+    def run_period(self) -> Tuple[Dict[str, int]]:
+        """Simulation period start/end."""
+        return self._rp_start, self._rp_end
+    
+    @property
+    def simulation_length(self) -> int:
+        """Simulation length in hours."""
+        return UtilsFunctions.run_period_in_hours(start=self._rp_start, end=self._rp_end)
 
     @property
     def out_dir(self) -> str:
@@ -80,6 +108,11 @@ class EnergyPlusRunner:
     def simulation_ended(self) -> bool:
         """Flag for indicating that EnergyPlus ended the current simulation."""
         return getattr(self, '_simulation_ended', False)
+
+    @ep_path.setter
+    def ep_path(self, path: str):
+        assert os.path.exists(path), f"EnergyPlus distro at {path} not found."
+        self._ep_path = path
 
     @building_idf.setter
     def building_idf(self, path: str):
@@ -138,6 +171,50 @@ class EnergyPlusRunner:
         # Reset simulation variables
         self.simulation_started = False
         self.simulation_ended = False
+
+    def _set_run_period(self, rp_start: Optional[Mapping[str, int]], rp_end: Optional[Mapping[str, int]]):
+        # Retrieve run period information from the building IDF
+        IDF.setiddname(os.path.join(self._ep_path, 'Energy+.idd'))
+        idf = IDF(self._building_idf)
+        rp = idf.idfobjects['RUNPERIOD'][0]
+
+        # Update the run period starting point
+        if rp_start is not None:
+            rp.Begin_Month = rp_start.get('month', rp.Begin_Month)
+            rp.Begin_Day_of_Month = rp_start.get('day', rp.Begin_Day_of_Month)
+            rp.Begin_Year = rp_start.get('year', rp.Begin_Year)
+
+        # Update the run period ending point
+        if rp_end is not None:
+            rp.End_Month = rp_end.get('month', rp.End_Month)
+            rp.End_Day_of_Month = rp_end.get('day', rp.End_Day_of_Month)
+            rp.End_Year = rp_end.get('year', rp.End_Year)
+
+        # Sanity check
+        assert (
+            rp.Begin_Year < rp.End_Year or
+            rp.Begin_Month < rp.End_Month or
+            rp.Begin_Day_of_Month < rp.End_Day_of_Month
+        ), f"Invalid run period. Simulation starting point comes before the simulation end point."
+
+        # Save the IDF with custom run period
+        if rp_start is not None or rp_end is not None:
+            path_to_idf = self._building_idf.split('/')[:-1]
+            base_idf = self._building_idf.split('/')[-1].split('.')[0]
+            self._building_idf = os.path.join('/'.join(path_to_idf), f'{base_idf}_custom_rp.idf')
+            idf.saveas(self._building_idf)
+
+        # Set the run period attributes
+        self._rp_start = {
+            'day': rp.Begin_Day_of_Month,
+            'month': rp.Begin_Month,
+            'year': rp.Begin_Year
+        }
+        self._rp_end = {
+            'day': rp.End_Day_of_Month,
+            'month': rp.End_Month,
+            'year': rp.End_Year
+        }
 
     def _register_handles(self, state: Any):
         # Observation Handles

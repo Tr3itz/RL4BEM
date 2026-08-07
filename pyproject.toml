@@ -13,6 +13,7 @@ dependencies = [
     "gymnasium>=0.28.1",
     "numpy>=1.21.0",
     "pandas",
+    "eppy",
     "ladybug-core",
     "tabulate",
     "ipywidgets",

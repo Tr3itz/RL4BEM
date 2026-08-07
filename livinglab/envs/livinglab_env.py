@@ -29,6 +29,8 @@ class LivingLabEnv(gym.Env):
             active_observations: Iterable[str],
             seed: int=42, 
             base_path: str='../data',
+            rp_start: Optional[Mapping[str, int]]=None,
+            rp_end: Optional[Mapping[str, int]]=None,
             observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
             periodic_observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
             periodic_normalization: bool=False,
@@ -44,7 +46,7 @@ class LivingLabEnv(gym.Env):
             'building_idf': os.path.join(base_path, ep_kwargs['building_idf'].lstrip('/')),
             'weather_epw': os.path.join(base_path, ep_kwargs['weather_epw'].lstrip('/'))
         })
-        self.runner = EnergyPlusRunner(**ep_kwargs)
+        self.runner = EnergyPlusRunner(**ep_kwargs, rp_start=rp_start, rp_end=rp_end)
 
         # Observations metadata
         self.observations_metadata = observations_metadata
@@ -88,6 +90,11 @@ class LivingLabEnv(gym.Env):
         # Update configurations
         if update is not None:
             config.update(**update)
+
+        # Manage EnergyPlus run period
+        run_period = config.pop('run_period', {})
+        for key, info in run_period.items():
+            kwargs.update({f'rp_{key}': {**info}})
 
         # Manage observations
         observations_metadata = config.pop('observations_metadata')
@@ -143,6 +150,11 @@ class LivingLabEnv(gym.Env):
     def runner(self) -> Optional[EnergyPlusRunner]:
         """EnergyPlus backgound thread object."""
         return getattr(self, '_runner', None)
+
+    @property
+    def episode_length(self) -> int:
+        """Episode length in timesteps [h]."""
+        return self.runner.simulation_length
 
     @property
     def observations_metadata(self) -> Mapping[str, Tuple[float]]:
@@ -252,6 +264,8 @@ class LivingLabEnv(gym.Env):
             self.runner.action_queue.put(thermal_demand)
             # Retrieve new state from EnergyPlus
             self._latest_obs = self.observations(include_all=True, names=True)
+
+        # TODO: compute reward
 
         return self.observations(raw_obs=self._latest_obs), 0.0, self.terminated, self.truncated, {}
 
@@ -402,13 +416,3 @@ class LivingLabEnv(gym.Env):
                 raise NotImplementedError("Non-simulation variables not included, yet.")
 
         return low, high
-
-    def _dict_to_obs(self, raw_obs: dict) -> np.ndarray:
-        return np.array(
-            [
-                raw_obs['hour'], raw_obs['day_of_week'], raw_obs['day_of_month'], raw_obs['month'],
-                raw_obs['indoor_dry_bulb_temperature'], raw_obs['indoor_relative_humidity'], 
-                raw_obs['outdoor_dry_bulb_temperature'], raw_obs['outdoor_relative_humidity']
-            ],
-            dtype=np.float32,
-        )
