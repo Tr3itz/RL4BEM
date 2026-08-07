@@ -58,8 +58,8 @@ class LivingLabEnv(gym.Env):
         self.inactive_observations = inactive_observations
 
         # Observation/Action Space
-        self.estimate_observation_space()
-        self.estimate_action_space()
+        self.observation_space = self.estimate_observation_space()
+        self.action_space = self.estimate_action_space()
 
     @staticmethod
     def from_json(config: Union[str, Mapping[str, Any]], update: Optional[Mapping[str, Any]]=None, init: bool=True) -> Union[Self, Mapping[str, Any]]:
@@ -195,6 +195,14 @@ class LivingLabEnv(gym.Env):
     def latest_obs(self) -> Mapping[str, float]:
         """Latest named observations returned by `LivingLabEnv`."""
         return self._latest_obs
+
+    @observation_space.setter
+    def observation_space(self, space: spaces.Box):
+        self._observation_space = space
+
+    @action_space.setter
+    def action_space(self, space: spaces.Box):
+        self._action_space = space
 
     @runner.setter
     def runner(self, obj: EnergyPlusRunner):
@@ -367,7 +375,7 @@ class LivingLabEnv(gym.Env):
         else:
             low, high = list(self._observation_low_limit.values()), list(self._observation_high_limit.values())
 
-        self._observation_space = spaces.Box(low=np.array(low, dtype=np.float32), high=np.array(high, dtype=np.float32), dtype=np.float32)
+        return spaces.Box(low=np.array(low, dtype=np.float32), high=np.array(high, dtype=np.float32), dtype=np.float32)
 
     def estimate_action_space(self) -> spaces.Box:
         """
@@ -378,7 +386,7 @@ class LivingLabEnv(gym.Env):
         :return: the estimated action space
         :rtype: gym.spaces.Box
         """
-        self._action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
+        return spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
 
     def estimate_observation_space_limits(self, periodic_normalization: Optional[bool]=None) -> Tuple[Mapping[str, float], Mapping[str, float]]:
         """
