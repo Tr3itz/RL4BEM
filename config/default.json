@@ -66,7 +66,30 @@
                 "min": -0.0,
                 "max": 100.0
             }
+        },
+        "thermal_battery_soc": {
+            "active": true
+        },
+        "energy_from_battery": {
+            "active": true
+        },
+        "thermal_demand": {
+            "active": true
+        },
+        "energy_from_heat_pump": {
+            "active": true
         }
+    },
+    "heat_pump_cfgs": {
+        "nominal_power": 2.25,
+        "efficiency": 0.29,
+        "mode": "cooling",
+        "target_temperature": 6.0
+    },
+    "thermal_battery_cfgs": {
+        "capacity": 4.0,
+        "efficiency": 0.95,
+        "loss_coef": 1e-05
     },
     "periodic_normalization": false
 }
