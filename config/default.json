@@ -67,6 +67,12 @@
                 "max": 100.0
             }
         },
+        "indoor_dry_bulb_temperature_setpoint": {
+            "active": true
+        },
+        "comfort_band": {
+            "active": true
+        },
         "thermal_battery_soc": {
             "active": true
         },
@@ -91,5 +97,38 @@
         "efficiency": 0.95,
         "loss_coef": 1e-05
     },
-    "periodic_normalization": false
+    "thermostat_cfgs": {
+        "comfort_band": 2.0,
+        "schedule_metadata": [
+            {
+                "start": 1,
+                "end": 7,
+                "setpoint": 16.0
+            },
+            {
+                "start": 8,
+                "end": 14,
+                "setpoint": 21.0
+            },
+            {
+                "start": 15,
+                "end": 16,
+                "setpoint": 16.0
+            },
+            {
+                "start": 17,
+                "end": 20,
+                "setpoint": 21.0
+            },
+            {
+                "start": 21,
+                "end": 24,
+                "setpoint": 16.0
+            }
+        ]
+    },
+    "periodic_normalization": false,
+    "reward_fn": {
+        "class": "ComfortRewardFunction"
+    }
 }
