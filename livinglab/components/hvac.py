@@ -132,9 +132,9 @@ class HeatPump(ElectricDevice):
 
         # Calculate CoP
         if mode == 'heating':
-            cop = self.efficiency*c_to_k(self._target_temperature)/(self._target_temperature - outdoor_dry_bulb_temperature)
+            cop = self.efficiency*c_to_k(self._target_temperature) / max((self._target_temperature - outdoor_dry_bulb_temperature), 1e-6)
         else:
-            cop = self.efficiency*c_to_k(self._target_temperature)/(outdoor_dry_bulb_temperature - self._target_temperature)
+            cop = self.efficiency*c_to_k(self._target_temperature) / max((outdoor_dry_bulb_temperature - self._target_temperature), 1e-6)
         
         cop = np.array(cop, dtype=np.float32)
         cop[cop < 0] = 20
