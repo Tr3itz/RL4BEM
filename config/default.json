@@ -6,6 +6,18 @@
         "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw",
         "out_dir": "./ep_output"
     },
+    "run_period": {
+        "start":{
+            "day": 1,
+            "month": 6,
+            "year": 2025
+        },
+        "end":{
+            "day": 30,
+            "month": 6,
+            "year": 2025
+        }
+    },
     "observations_metadata": {
         "hour": {
             "active": true,
@@ -127,7 +139,7 @@
             }
         ]
     },
-    "periodic_normalization": false,
+    "periodic_normalization": true,
     "reward_fn": {
         "class": "ComfortRewardFunction"
     }
