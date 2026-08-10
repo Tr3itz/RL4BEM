@@ -154,7 +154,6 @@ class EnergyPlusRunner:
         """Start EnergyPlus backgorund thread."""
         self.ep_thread = threading.Thread(target=self._run_ep, daemon=True)
         self.ep_thread.start()
-        print("[EnergyPlusRunner.start()] Started background thread")
 
     def stop(self):
         """Safely terminate EnergyPlus process."""
@@ -256,6 +255,7 @@ class EnergyPlusRunner:
 
     def _run_ep(self):
         self.state = self.api.state_manager.new_state()
+        self.api.runtime.set_console_output_status(self.state, False)
 
         # Register callback before heat balance is computed
         self.api.runtime.callback_begin_zone_timestep_before_init_heat_balance(
