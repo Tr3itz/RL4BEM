@@ -3,8 +3,7 @@
     "ep_kwargs": {
         "ep_path": "/opt/EnergyPlusV25-2-0",
         "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
-        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw",
-        "out_dir": "./ep_output"
+        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
     },
     "run_period": {
         "start":{
