@@ -27,7 +27,7 @@ class EnergyPlusRunner:
             ep_path: str, 
             building_idf: str, 
             weather_epw: str, 
-            out_dir: str, 
+            out_dir: str='.', 
             rp_start: Optional[Mapping[str, int]]=None,
             rp_end: Optional[Mapping[str, int]]=None
         ):
@@ -126,8 +126,8 @@ class EnergyPlusRunner:
 
     @out_dir.setter
     def out_dir(self, path: str):
-        os.makedirs(path, exist_ok=True)
-        self._out_dir = path
+        self._out_dir = os.path.join(path, 'ep_output')
+        os.makedirs(self._out_dir, exist_ok=True)
 
     @var_handles.setter
     def var_handles(self, handles: Dict[str, int]):
@@ -142,12 +142,12 @@ class EnergyPlusRunner:
 
     @simulation_started.setter
     def simulation_started(self, flag: bool):
-        assert self.simulation_started != flag, f'Invalid flag assignment: self._simulation_started={self.simulation_started} == flag={flag}.'
+        assert self.simulation_started != flag, f"Invalid flag assignment: self._simulation_started={self.simulation_started} == flag={flag}."
         self._simulation_started = flag
 
     @simulation_ended.setter
     def simulation_ended(self, flag: bool):
-        assert self.simulation_ended != flag, f'Invalid flag assignment: self._simulation_ended={self.simulation_ended} == flag={flag}.'
+        assert self.simulation_ended != flag, f"Invalid flag assignment: self._simulation_ended={self.simulation_ended} == flag={flag}."
         self._simulation_ended = flag
 
     def start(self):
