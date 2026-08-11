@@ -6,3 +6,6 @@
 
 # Custom IDF file
 **/*_custom_rp.idf
+
+# EnergyPlus output files
+**/ep_output/*
