@@ -82,7 +82,7 @@ class NormalizedActionWrapper(ActionWrapper):
         # Set the normalized action space
         self.action_space = spaces.Box(
             low=np.zeros(shape=self.unwrapped.action_space.low.size, dtype=np.float32),
-            high=np.ones(shape=self.unwrapped.action_space.low.size, dtype=np.float32),
+            high=np.ones(shape=self.unwrapped.action_space.high.size, dtype=np.float32),
             dtype=np.float32
         )
 

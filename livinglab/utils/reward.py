@@ -97,7 +97,7 @@ class ComfortRewardFunction(RewardFunction):
         # Retrieve required observations
         hp_mode = self.env_metadata['heat_pump']['mode']
         indoor_dry_bulb_temperature = observations['indoor_dry_bulb_temperature']
-        indoor_dry_bulb_temperature_set_point = observations['indoor_dry_bulb_temperature_set_point']
+        indoor_dry_bulb_temperature_set_point = observations['indoor_dry_bulb_temperature_setpoint']
         comfort_band = observations['comfort_band']
 
         # Compute temperature delta
