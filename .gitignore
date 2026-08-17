@@ -3,6 +3,7 @@
 **/.idea/*
 **/__pycache__/*
 **/*.egg-info/*
+**/wandb/*
 
 # Custom IDF file
 **/*_custom_rp.idf
