@@ -1,0 +1,138 @@
+{
+    "seed": 42,
+    "ep_kwargs": {
+        "ep_path": "/opt/EnergyPlusV25-2-0",
+        "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
+        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
+    },
+    "run_period": {
+        "start":{
+            "day": 1,
+            "month": 6,
+            "year": 2025
+        },
+        "end":{
+            "day": 30,
+            "month": 6,
+            "year": 2025
+        }
+    },
+    "observations_metadata": {
+        "hour": {
+            "active": true,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 24
+            }
+        },
+        "day_of_week": {
+            "active": true,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 7
+            }
+        },
+        "day_of_month": {
+            "active": true,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 31
+            }
+        },
+        "month": {
+            "active": false,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 12
+            }
+        },
+        "indoor_dry_bulb_temperature": {
+            "active": true,
+            "normalization_metadata": {
+                "min": -20.0,
+                "max": 60.0
+            }
+        },
+        "indoor_relative_humidity": {
+            "active": false,
+            "normalization_metadata": {
+                "min": 0.0,
+                "max": 100.0
+            }
+        },
+        "outdoor_dry_bulb_temperature": {
+            "active": true,
+            "normalization_metadata": {
+                "min": -20.0,
+                "max": 60.0
+            }
+        },
+        "outdoor_relative_humidity": {
+            "active": false,
+            "normalization_metadata": {
+                "min": -0.0,
+                "max": 100.0
+            }
+        },
+        "indoor_dry_bulb_temperature_setpoint": {
+            "active": true
+        },
+        "comfort_band": {
+            "active": true
+        },
+        "thermal_battery_soc": {
+            "active": true
+        },
+        "energy_from_battery": {
+            "active": false
+        },
+        "thermal_demand": {
+            "active": false
+        },
+        "energy_from_heat_pump": {
+            "active": false
+        }
+    },
+    "heat_pump_cfgs": {
+        "nominal_power": 4.12,
+        "efficiency": 0.25,
+        "mode": "cooling",
+        "target_temperature": {
+            "cooling": 8.0,
+            "heating": 45.0
+        }
+    },
+    "thermal_battery_cfgs": {
+        "capacity": 4.0,
+        "efficiency": 0.95,
+        "loss_coef": 1e-05
+    },
+    "thermostat_cfgs": {
+        "comfort_band": 2.0,
+        "schedule_metadata": [
+            {
+                "start": 1,
+                "end": 7,
+                "setpoint": 27.0
+            },
+            {
+                "start": 8,
+                "end": 18,
+                "setpoint": 25.0
+            },
+            {
+                "start": 19,
+                "end": 24,
+                "setpoint": 27.0
+            }
+        ]
+    },
+    "periodic_normalization": true,
+    "reward_fn": {
+        "class": "ComfortRewardFunction"
+    }
+}

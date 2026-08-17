@@ -8,12 +8,12 @@
     "run_period": {
         "start":{
             "day": 1,
-            "month": 6,
+            "month": 12,
             "year": 2025
         },
         "end":{
-            "day": 30,
-            "month": 6,
+            "day": 31,
+            "month": 12,
             "year": 2025
         }
     },
@@ -43,7 +43,7 @@
             }
         },
         "month": {
-            "active": true,
+            "active": false,
             "periodic": true,
             "normalization_metadata": {
                 "min": 1,
@@ -58,7 +58,7 @@
             }
         },
         "indoor_relative_humidity": {
-            "active": true,
+            "active": false,
             "normalization_metadata": {
                 "min": 0.0,
                 "max": 100.0
@@ -72,7 +72,7 @@
             }
         },
         "outdoor_relative_humidity": {
-            "active": true,
+            "active": false,
             "normalization_metadata": {
                 "min": -0.0,
                 "max": 100.0
@@ -88,20 +88,23 @@
             "active": true
         },
         "energy_from_battery": {
-            "active": true
+            "active": false
         },
         "thermal_demand": {
-            "active": true
+            "active": false
         },
         "energy_from_heat_pump": {
-            "active": true
+            "active": false
         }
     },
     "heat_pump_cfgs": {
-        "nominal_power": 2.25,
-        "efficiency": 0.29,
+        "nominal_power": 4.12,
+        "efficiency": 0.25,
         "mode": "cooling",
-        "target_temperature": 6.0
+        "target_temperature": {
+            "cooling": 8.0,
+            "heating": 45.0
+        }
     },
     "thermal_battery_cfgs": {
         "capacity": 4.0,
@@ -118,21 +121,11 @@
             },
             {
                 "start": 8,
-                "end": 14,
+                "end": 18,
                 "setpoint": 21.0
             },
             {
-                "start": 15,
-                "end": 16,
-                "setpoint": 16.0
-            },
-            {
-                "start": 17,
-                "end": 20,
-                "setpoint": 21.0
-            },
-            {
-                "start": 21,
+                "start": 19,
                 "end": 24,
                 "setpoint": 16.0
             }
