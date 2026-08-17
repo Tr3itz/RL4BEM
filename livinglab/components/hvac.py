@@ -1,5 +1,5 @@
 import numpy as np
-from typing import Any, Optional, Mapping
+from typing import Any, Optional, Union, Iterable, Mapping
 
 from livinglab.base import Device
 
@@ -78,12 +78,12 @@ class HeatPump(ElectricDevice):
     :type nominal_power: float
     :param mode: Heat Pump HVAC mode (either `cooling` or `heating`).
     :type mode: str
-    :param target_temperature: Target temperature for CoP measurement.
-    :type target_temperature: float
+    :param target_temperature: Target temperatures for CoP measurement depending on `mode`.
+    :type target_temperature: Mapping[str, float]
     :param **kwargs: Other keyword arguments to initialize super classes.
     :type **kwargs: Mapping[str, Any]
     """
-    def __init__(self, efficiency: float, nominal_power: float, mode: str, target_temperature: float, **kwargs: Mapping[str, Any]):
+    def __init__(self, efficiency: float, nominal_power: float, mode: str, target_temperature: Mapping[str, float], **kwargs: Mapping[str, Any]):
         super().__init__(efficiency=efficiency, nominal_power=nominal_power, **kwargs)
         self.mode = mode
         self.target_temperature = target_temperature
@@ -96,18 +96,19 @@ class HeatPump(ElectricDevice):
     @property
     def target_temperature(self) -> float:
         """Heat Pump target temperature for CoP measurement."""
-        return self._target_temperature
+        return self._target_temperature[self._mode]
     
     @mode.setter
-    def mode(self, new_mode: str):
-        assert new_mode in ['heating', 'cooling'], f'Invalid Heat Pump mode {new_mode}. Must be either `heating` or `cooling`.'
-        self._mode = new_mode
+    def mode(self, mode: str):
+        assert mode in ['heating', 'cooling'], f'Invalid Heat Pump mode {mode}. Must be either `heating` or `cooling`.'
+        self._mode = mode
 
     @target_temperature.setter
-    def target_temperature(self, new_temp: float):
-        self._target_temperature = new_temp
+    def target_temperature(self, dict: Mapping[str, float]):
+        assert dict.keys() == {'cooling', 'heating'}, f"Invaid schema for target temperatures: {dict.keys()}."
+        self._target_temperature = dict
 
-    def get_cop(self, outdoor_dry_bulb_temperature: float, mode: Optional[str]=None) -> float:
+    def get_cop(self, outdoor_dry_bulb_temperature: Union[Iterable[float], float], mode: Optional[str]=None) -> float:
         """
         Calculate the Carnot cycle CoP for heating or cooling mode. CoP is set to 20 if < 0 or > 20.
 
@@ -123,8 +124,12 @@ class HeatPump(ElectricDevice):
         :return: the calculated Coefficient of Performance.
         :rtype: float
         """
-        assert mode is None or mode in ['cooling', 'heating'], f"Invalid mode {mode} for CoP computation."
-        mode = self._mode if mode is None else mode
+        assert mode is None or mode in self._target_temperature.keys(), f"Invalid mode {mode} for CoP computation."
+        if mode is None:
+            mode = self._mode
+            target_temperature = self.target_temperature
+        else:
+            target_temperature = self._target_temperature[mode]
 
         # Convert temperature from Celcius fo Kelvin
         c_to_k = lambda x: x + 273.15
@@ -132,9 +137,9 @@ class HeatPump(ElectricDevice):
 
         # Calculate CoP
         if mode == 'heating':
-            cop = self.efficiency*c_to_k(self._target_temperature) / max((self._target_temperature - outdoor_dry_bulb_temperature), 1e-6)
+            cop = self.efficiency*c_to_k(target_temperature) / np.maximum((target_temperature - outdoor_dry_bulb_temperature), 1e-6)
         else:
-            cop = self.efficiency*c_to_k(self._target_temperature) / max((outdoor_dry_bulb_temperature - self._target_temperature), 1e-6)
+            cop = self.efficiency*c_to_k(target_temperature) / np.maximum((outdoor_dry_bulb_temperature - target_temperature), 1e-6)
         
         cop = np.array(cop, dtype=np.float32)
         cop[cop < 0] = 20
@@ -188,6 +193,6 @@ class HeatPump(ElectricDevice):
     def get_metadata(self) -> Mapping[str, Any]:
         return {
             **super().get_metadata(),
-            'mode': self.mode,
-            'target_temperature': self.target_temperature
+            'mode': self._mode,
+            'target_temperature': self._target_temperature
         }
