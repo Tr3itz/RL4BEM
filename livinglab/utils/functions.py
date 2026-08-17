@@ -45,25 +45,53 @@ class UtilsFunctions:
         end_day = end['day']
         end_month = end['month']
         end_year = end['year']
-        # TODO: implement cross-year simulation
-        assert start_year == end_year, f'Cross-year simulation has not been implemented, yet.'
 
-        # Regular or leap year
-        key = 'regular' if not isleap(start_year) else 'leap'
-        dpm = DAYS_PER_MONTH[key]
+        # Sanity check
+        assert (
+            start_year < end_year or
+            start_month < end_month or
+            start_day < end_day
+        ), f"Invalid run period. Simulation starting point comes before the simulation end point."
 
-        # One month simulation
-        if start_month == end_month:
-            return (end_day - start_day + 1) * 24
+        # Within-year simulaton
+        if start_year == end_year:
+            # Regular or leap year
+            key = 'regular' if not isleap(start_year) else 'leap'
+            dpm = DAYS_PER_MONTH[key]
 
-        # Duration in days
-        days_period = dpm[start_month-1:end_month+1]
-        days_period[0] = days_period[0] - start_day + 1
-        days_period[-1] = end_day
-        total_days = days_period.sum()
+            # One month simulation
+            if start_month == end_month:
+                return (end_day - start_day + 1) * 24
 
-        return total_days * 24
+            # Duration in days
+            days_period = dpm[start_month-1:end_month+1]
+            days_period[0] = days_period[0] - start_day + 1
+            days_period[-1] = end_day
+            total_days = days_period.sum()
 
+            return total_days * 24
+
+        # Cross-year simulation
+        else:
+            # Start year
+            start_key = 'regular' if not isleap(start_year) else 'leap'
+            sy_dpm = DAYS_PER_MONTH[start_key][start_month-1:]
+            sy_dpm[0] = sy_dpm[0] - start_day + 1
+            total_hours = sy_dpm.sum()*24
+
+            # Years within
+            for wy in range(start_year+1, end_year):
+                within_key = 'regular' if not isleap(wy) else 'leap'
+                total_hours += DAYS_PER_MONTH[within_key].sum()*24
+
+            # End year
+            end_key = 'regular' if not isleap(end_year) else 'leap'
+            ey_dpm = DAYS_PER_MONTH[end_key][:end_month]
+            ey_dpm[-1] = end_day
+            total_hours += ey_dpm.sum()*24
+
+            return total_hours
+        
 
 class KPIFunctions:
     """
@@ -209,8 +237,6 @@ class KPIFunctions:
         :type indoor_dry_bulb_temperature: Union[np.ndarray, List[float]]
         :param indoor_dry_bulb_setpoint: Indoor temperature set point time-series.
         :type indoor_dry_bulb_setpoint: Union[np.ndarray, List[float]]
-        :param occupant_count: Occupant count time-series.
-        :type occupant_count: Union[np.ndarray, List[float]]
         :param comfort_band: Maximum difference between indoor temperature and setpoint to define comfort.
         :type comfort_band: Union[float, np.ndarray, List[float]]
         """
