@@ -22,12 +22,45 @@ class LivingLabEnv(gym.Env, Environment):
 
     Parameters
     ----------
+    :param seed: Environment seed for experiment reproducibility.
+    :type seed: int
+    :param base_path: Base directory to retrieve simu lation data from.
+    :type base_path: str
     :param ep_kwargs: Keyword arguments for `EnergyPlusRunner` initialization.
     :type ep_kwargs: Mapping[str, Any]
+    :param rp_start: Starting point of EnergyPlus run period (default `None`, the run period of the building IDF file will be used).
+    :type rp_start: Optional[Mapping[str, int]]
+    :param rp_end: Ending point of EnergyPlus run period (default `None`, the run period of the building IDF file will be used).
+    :type rp_end: Optional[Mapping[str, int]]
+    :param heat_pump_cfgs: Configurations for `HeatPump` initialization.
+    :type heat_pump_cfgs: Mapping[str, Any]
+    :param thermal_battery_cfgs: Configurations for `ThermalBattery` initialization (default `None`, only the heat pump will be controlled).
+    :type thermal_battery_cfgs: Optional[Mapping[str, Any]]
+    :param thermostat_cfgs: Configurations for `SimpleThermostat` initialization.
+    :type thermostat_cfgs: Mapping[str, Any]
+    :param active_observations: List of observation names returned by the enviornment at each timestep.
+    :type active_observations: Iterable[str]
+    :param inactive_observations: List of observation names hidden within the environment, and kept for reward calulation or other functions.
+    :type inactive_observations: Iterable[str]
+    :param observations_metadata: Observation information used for normalization (default `None`).
+    :type observations_metadata: Optional[Mapping[str, Iterable[float]]]
+    :param periodic_observations_metadata: Temporal observations information for periodic normalzation (default `None`).
+    :type periodic_observations_metadata: Optional[Mapping[str, Iterable[float]]]
+
+    References
+    ----------
+    [1]
 
     NOTE
     ----------
-    [1]
+    The schema of `rp_start`/`rp_end` is:
+    ```
+    {
+        "day": <run_period_day>,
+        "month": <run_period_month>,
+        "year": <run_period_year>
+    }
+    ```
     """
     def __init__(
             self,
