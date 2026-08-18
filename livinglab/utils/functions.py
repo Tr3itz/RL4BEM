@@ -64,7 +64,7 @@ class UtilsFunctions:
                 return (end_day - start_day + 1) * 24
 
             # Duration in days
-            days_period = dpm[start_month-1:end_month+1]
+            days_period = dpm[start_month-1:end_month]
             days_period[0] = days_period[0] - start_day + 1
             days_period[-1] = end_day
             total_days = days_period.sum()
