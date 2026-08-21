@@ -65,18 +65,22 @@
             }
         },
         "outdoor_dry_bulb_temperature": {
-            "active": true,
-            "normalization_metadata": {
-                "min": -20.0,
-                "max": 60.0
-            }
+            "active": true
         },
         "outdoor_relative_humidity": {
-            "active": false,
-            "normalization_metadata": {
-                "min": -0.0,
-                "max": 100.0
-            }
+            "active": false
+        },
+        "wind_speed": {
+            "active": false
+        },
+        "direct_normal_irradiance": {
+            "active": false
+        },
+        "diffuse_horizontal_irradiance": {
+            "active": false
+        },
+        "global_horizontal_irradiance": {
+            "active": false
         },
         "indoor_dry_bulb_temperature_setpoint": {
             "active": true
@@ -105,6 +109,10 @@
             "cooling": 8.0,
             "heating": 45.0
         }
+    },
+    "pv_sys_cfgs": {
+        "inverter_efficiency": 0.96,
+        "kw_peak": 2.4
     },
     "thermostat_cfgs": {
         "comfort_band": 2.0,

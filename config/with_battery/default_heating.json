@@ -8,12 +8,12 @@
     "run_period": {
         "start":{
             "day": 1,
-            "month": 6,
+            "month": 12,
             "year": 2025
         },
         "end":{
-            "day": 30,
-            "month": 6,
+            "day": 31,
+            "month": 12,
             "year": 2025
         }
     },
@@ -65,18 +65,22 @@
             }
         },
         "outdoor_dry_bulb_temperature": {
-            "active": true,
-            "normalization_metadata": {
-                "min": -20.0,
-                "max": 60.0
-            }
+            "active": true
         },
         "outdoor_relative_humidity": {
-            "active": false,
-            "normalization_metadata": {
-                "min": -0.0,
-                "max": 100.0
-            }
+            "active": false
+        },
+        "wind_speed": {
+            "active": false
+        },
+        "direct_normal_irradiance": {
+            "active": false
+        },
+        "diffuse_horizontal_irradiance": {
+            "active": false
+        },
+        "global_horizontal_irradiance": {
+            "active": false
         },
         "indoor_dry_bulb_temperature_setpoint": {
             "active": true
@@ -100,7 +104,7 @@
     "heat_pump_cfgs": {
         "nominal_power": 4.12,
         "efficiency": 0.25,
-        "mode": "cooling",
+        "mode": "heating",
         "target_temperature": {
             "cooling": 8.0,
             "heating": 45.0
@@ -111,23 +115,27 @@
         "efficiency": 0.95,
         "loss_coef": 1e-05
     },
+    "pv_sys_cfgs": {
+        "inverter_efficiency": 0.96,
+        "kw_peak": 2.4
+    },
     "thermostat_cfgs": {
         "comfort_band": 2.0,
         "schedule_metadata": [
             {
                 "start": 1,
                 "end": 7,
-                "setpoint": 27.0
+                "setpoint": 16.0
             },
             {
                 "start": 8,
                 "end": 18,
-                "setpoint": 25.0
+                "setpoint": 21.0
             },
             {
                 "start": 19,
                 "end": 24,
-                "setpoint": 27.0
+                "setpoint": 16.0
             }
         ]
     },
