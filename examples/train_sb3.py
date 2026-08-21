@@ -2,16 +2,17 @@
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 
-# LivingLab imports
-from livinglab.envs.livinglab_env import LivingLabEnv
-from livinglab.utils.wrappers import NormalizedSpaceWrapper
-
 # Utils
 import wandb
 import argparse
+import warnings; warnings.filterwarnings('ignore')
 from collections import defaultdict, deque
 from tabulate import tabulate
 from datetime import datetime
+
+# LivingLab imports
+from livinglab.envs import LivingLabEnv
+from livinglab.utils.wrappers import NormalizedSpaceWrapper
 
 
 class KPICallback(BaseCallback):
@@ -89,7 +90,7 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description='Example on training an RL agent on LivingLab')
 
     # LivingLab configs
-    parser.add_argument('--config_path', type=str, default='../config/default.json', help="Path to JSON configuration file")
+    parser.add_argument('--config_path', type=str, default='../config/default_heating_no_battery.json', help="Path to JSON configuration file")
 
     # RL configs
     parser.add_argument('--seed', type=int, default=1, help="Experiment seed")
@@ -99,6 +100,7 @@ def parse_arguments():
     parser.add_argument('--wandb', action='store_true', help="Wandb logging flag")
     parser.add_argument('--project', type=str, help="Wandb project")
     parser.add_argument('--entity', type=str, help="Wandb entity")
+    parser.add_argument('--group', type=str, help="Wandb group")
 
     return parser.parse_args()
 
@@ -114,15 +116,16 @@ def main(args):
         run = wandb.init(
             project=args.project,
             entity=args.entity,
-            name=f"PPO_SB3_seed{args.seed}_{datetime.now().strftime('%d-%m-%y_%H:%M:%S')}"
+            name=f"PPO_SB3_seed{args.seed}_{datetime.now().strftime('%d-%m-%y_%H:%M:%S')}",
+            group=args.group
         )
 
     # 3. Initialize SB3 agent
     agent = PPO(
         policy='MlpPolicy', 
         env=env,
-        n_steps=env.unwrapped.episode_length,
-        batch_size=16,      
+        n_steps=env.unwrapped.episode_length-1,
+        batch_size=64,      #
         n_epochs=40,        #
         gamma=0.99,         #
         gae_lambda=0.95,    #
@@ -131,12 +134,12 @@ def main(args):
         vf_coef=0.001,      #
         max_grad_norm=40.0, #
         target_kl=0.02,     #
-        seed=args.seed
+        seed=args.seed      
     )
 
     # 4. Train the agent
     _ = agent.learn(
-        total_timesteps=env.unwrapped.episode_length*args.episodes,
+        total_timesteps=(env.unwrapped.episode_length-1)*args.episodes,
         callback=callback
     )
 
