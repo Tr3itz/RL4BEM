@@ -1,7 +1,8 @@
 import os, sys
 import threading
 import queue
-from eppy.modeleditor import IDF
+import numpy as np
+from eppy.modeleditor import IDF 
 from typing import Any, Optional, Tuple, Dict, Mapping
 
 from livinglab.utils.functions import UtilsFunctions
@@ -45,8 +46,13 @@ class EnergyPlusRunner:
         self.weather_epw = weather_epw
         self.out_dir = out_dir
 
+        # Metadata
+        IDF.setiddname(os.path.join(self._ep_path, 'Energy+.idd'))
+        self._idf_obj = IDF(self._building_idf)
+
         # Run period
         self._set_run_period(rp_start=rp_start, rp_end=rp_end)
+        self._simulation_length = UtilsFunctions.run_period_in_hours(start=self._rp_start, end=self._rp_end)
 
         # Synchronization queues
         self.obs_queue = queue.Queue(maxsize=1)
@@ -79,7 +85,7 @@ class EnergyPlusRunner:
     @property
     def simulation_length(self) -> int:
         """Simulation length in hours."""
-        return UtilsFunctions.run_period_in_hours(start=self._rp_start, end=self._rp_end)
+        return self._simulation_length
 
     @property
     def out_dir(self) -> str:
@@ -89,7 +95,7 @@ class EnergyPlusRunner:
     @property
     def timesteps_per_hour(self) -> int:
         """Number of EnergyPlus simulation timesteps per `LivingLabEnv.step()` call."""
-        return self.api.exchange.num_time_steps_in_hour(self.state)
+        return self._idf_obj.idfobjects['TIMESTEP'][0].Number_of_Timesteps_per_Hour
 
     @property
     def var_handles(self) -> Optional[Dict[str, int]]:
@@ -100,6 +106,10 @@ class EnergyPlusRunner:
         return self._actuator_handle
 
     @property
+    def simulation_time_step(self) -> int:
+        return self._simulation_time_step
+
+    @property
     def simulation_started(self) -> bool:
         """Flag for indicating that EnergyPlus started simulating."""
         return getattr(self, '_simulation_started', False)
@@ -108,6 +118,56 @@ class EnergyPlusRunner:
     def simulation_ended(self) -> bool:
         """Flag for indicating that EnergyPlus ended the current simulation."""
         return getattr(self, '_simulation_ended', False)
+
+    @property
+    def latitude(self) -> float:
+        """Latitude value of the building location [°]."""
+        return self._idf_obj.idfobjects['SITE:LOCATION'][0].Latitude
+
+    @property
+    def longitude(self) -> float:
+        """Longitude value of the building location [°]."""
+        return self._idf_obj.idfobjects['SITE:LOCATION'][0].Longitude
+
+    @property
+    def indoor_dry_bulb_temperature(self) -> np.ndarray:
+        """Indoor dry-bulb temperature hourly evolution [°C]."""
+        return self._indoor_dry_bulb_temperature[::self.timesteps_per_hour]
+
+    @property
+    def indoor_relative_humidity(self) -> np.ndarray:
+        """Indoor relative humidity hourly evolution [%]."""
+        return self._indoor_relative_humidity[::self.timesteps_per_hour]
+
+    @property
+    def outdoor_dry_bulb_temperature(self) -> np.ndarray:
+        """Outdoor dry-bulb temperature hourly evolution [°C]."""
+        return self._outdoor_dry_bulb_temperature[::self.timesteps_per_hour]
+
+    @property
+    def outdoor_relative_humidity(self) -> np.ndarray:
+        """Outdoor relative humidity hourly evolution [%]."""
+        return self._outdoor_relative_humidity[::self.timesteps_per_hour]
+
+    @property
+    def wind_speed(self) -> np.ndarray:
+        """Site wind speed hourly evolution [m/s]."""
+        return self._wind_speed[::self.timesteps_per_hour]
+
+    @property
+    def dni(self) -> np.ndarray:
+        """Solar Direct Normal Irradiance hourly evolution [W/m^2]."""
+        return self._dni
+
+    @property
+    def dhi(self) -> np.ndarray:
+        """Solar Diffuse Horizontal Irradiance hourly evolution [W/m^2]."""
+        return self._dhi
+
+    @property
+    def ghi(self) -> np.ndarray:
+        """Solar Global Horizontal Irradiance hourly evolution [W/m^2]."""
+        return self._ghi
 
     @ep_path.setter
     def ep_path(self, path: str):
@@ -140,6 +200,11 @@ class EnergyPlusRunner:
         assert handle >= 0, "No handle found for actuator."
         self._actuator_handle = handle
 
+    @simulation_time_step.setter
+    def simulation_time_step(self, ts: int):
+        assert 0 <= ts <= self.simulation_length*self.timesteps_per_hour, f"Invalid simulation time step {ts}. Must be in [0, {self.simulation_length*self.timesteps_per_hour}]."
+        self._simulation_time_step = ts
+
     @simulation_started.setter
     def simulation_started(self, flag: bool):
         assert self.simulation_started != flag, f"Invalid flag assignment: self._simulation_started={self.simulation_started} == flag={flag}."
@@ -152,6 +217,21 @@ class EnergyPlusRunner:
 
     def start(self):
         """Start EnergyPlus backgorund thread."""
+        # Reset simulation time step counter
+        self.simulation_time_step = 0
+
+        # Reset variable history
+        arr_len = self.simulation_length*self.timesteps_per_hour + 1
+        self._indoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
+        self._indoor_relative_humidity = np.zeros(arr_len, dtype=np.float32)
+        self._outdoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
+        self._outdoor_relative_humidity = np.zeros(arr_len, dtype=np.float32)
+        self._wind_speed = np.zeros(arr_len, dtype=np.float32)
+        self._dni = np.zeros(arr_len, dtype=np.float32)
+        self._dhi = np.zeros(arr_len, dtype=np.float32)
+        self._ghi = np.zeros(arr_len, dtype=np.float32)
+
+        # Start EP background thread 
         self.ep_thread = threading.Thread(target=self._run_ep, daemon=True)
         self.ep_thread.start()
 
@@ -173,9 +253,7 @@ class EnergyPlusRunner:
 
     def _set_run_period(self, rp_start: Optional[Mapping[str, int]], rp_end: Optional[Mapping[str, int]]):
         # Retrieve run period information from the building IDF
-        IDF.setiddname(os.path.join(self._ep_path, 'Energy+.idd'))
-        idf = IDF(self._building_idf)
-        rp = idf.idfobjects['RUNPERIOD'][0]
+        rp = self._idf_obj.idfobjects['RUNPERIOD'][0]
 
         # Update the run period starting point
         if rp_start is not None:
@@ -201,7 +279,7 @@ class EnergyPlusRunner:
             path_to_idf = self._building_idf.split('/')[:-1]
             base_idf = self._building_idf.split('/')[-1].split('.')[0]
             self._building_idf = os.path.join('/'.join(path_to_idf), f'{base_idf}_custom_rp.idf')
-            idf.saveas(self._building_idf)
+            self._idf_obj.saveas(self._building_idf)
 
         # Set the run period attributes
         self._rp_start = {
@@ -230,6 +308,18 @@ class EnergyPlusRunner:
         tmp['outdoor_relative_humidity'] = self.api.exchange.get_variable_handle(
             state, 'Site Outdoor Air Relative Humidity', 'Environment'
         )
+        tmp['wind_speed'] = self.api.exchange.get_variable_handle(
+            state, 'Site Wind Speed', 'Environment'
+        )
+        tmp['direct_normal_irradiance'] = self.api.exchange.get_variable_handle(
+            state, 'Site Direct Solar Radiation Rate per Area', 'Environment'
+        )
+        tmp['diffuse_horizontal_irradiance'] = self.api.exchange.get_variable_handle(
+            state, 'Site Diffuse Solar Radiation Rate per Area', 'Environment'
+        )
+        tmp['solar_altitude'] = self.api.exchange.get_variable_handle(
+            state, 'Site Solar Altitude Angle', 'Environment'
+        )
         self.var_handles = {**tmp}
 
         # Action Handles
@@ -241,22 +331,44 @@ class EnergyPlusRunner:
         state = state if state is not None else self.state
         assert state is not None, "Cannot query EnergyPlus without state."
 
+        # Global Horizontal Irradiance
+        dni = max(0.0, self.api.exchange.get_variable_value(state, self.var_handles['direct_normal_irradiance']))
+        dhi = max(0.0, self.api.exchange.get_variable_value(state, self.var_handles['diffuse_horizontal_irradiance']))
+        solar_alt = max(0.0, self.api.exchange.get_variable_value(state, self.var_handles['solar_altitude']))
+        ghi = dhi + (dni * np.sin(np.radians(solar_alt)))
+
+        # Update variables history
+        time_step = self._simulation_time_step
+        self._indoor_dry_bulb_temperature[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['indoor_dry_bulb_temperature'])
+        self._indoor_relative_humidity[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['indoor_relative_humidity'])
+        self._outdoor_dry_bulb_temperature[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['outdoor_dry_bulb_temperature'])
+        self._outdoor_relative_humidity[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['outdoor_relative_humidity'])
+        self._wind_speed[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['wind_speed'])
+        self._dni[time_step] = dni
+        self._dhi[time_step] = dhi
+        self._ghi[time_step] = ghi
+
         # Query EnergyPlus
         return {
             'hour': self.api.exchange.hour(state),
             'day_of_week': self.api.exchange.day_of_week(state),
             'day_of_month': self.api.exchange.day_of_month(state),
             'month': self.api.exchange.month(state),
-            'indoor_dry_bulb_temperature': self.api.exchange.get_variable_value(state, self.var_handles['indoor_dry_bulb_temperature']),
-            'indoor_relative_humidity': self.api.exchange.get_variable_value(state, self.var_handles['indoor_relative_humidity']),
-            'outdoor_dry_bulb_temperature': self.api.exchange.get_variable_value(state, self.var_handles['outdoor_dry_bulb_temperature']),
-            'outdoor_relative_humidity': self.api.exchange.get_variable_value(state, self.var_handles['outdoor_relative_humidity']),
+            'year': self.api.exchange.year(state),
+            'indoor_dry_bulb_temperature': self._indoor_dry_bulb_temperature[time_step],
+            'indoor_relative_humidity': self._indoor_relative_humidity[time_step],
+            'outdoor_dry_bulb_temperature': self._outdoor_dry_bulb_temperature[time_step],
+            'outdoor_relative_humidity': self._outdoor_relative_humidity[time_step],
+            'wind_speed': self._wind_speed[time_step],
+            'direct_normal_irradiance': self._dni[time_step],
+            'diffuse_horizontal_irradiance': self._dhi[time_step],
+            'global_horizontal_irradiance': self._ghi[time_step],
         }
 
     def _run_ep(self):
         self.state = self.api.state_manager.new_state()
         self.api.runtime.set_console_output_status(self.state, False)
-
+        
         # Register callback before heat balance is computed
         self.api.runtime.callback_begin_zone_timestep_before_init_heat_balance(
             self.state, self._timestep_callback
@@ -296,3 +408,6 @@ class EnergyPlusRunner:
             self.api.exchange.set_actuator_value(
                 state, self.actuator_handle, action
             )
+
+            # Increase simulation time step
+            self.simulation_time_step += 1
