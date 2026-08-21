@@ -791,9 +791,28 @@ Output:Variable,
     Site Outdoor Air Relative Humidity, !- Variable Name
     Hourly;                             !- Reporting Frequency
 
+Output:Variable,
+    *,               !- Key Value
+    Site Wind Speed, !- Variable Name
+    Hourly;          !- Reporting Frequency
+
+Output:Variable,
+    *,                                         !- Key Value
+    Site Direct Solar Radiation Rate per Area, !- Variable Name
+    Hourly;                                    !- Reporting Frequency
+
+Output:Variable,
+    *,                                          !- Key Value
+    Site Diffuse Solar Radiation Rate per Area, !- Variable Name
+    Hourly;                                     !- Reporting Frequency
+
+Output:Variable,
+    *,                         !- Key Value
+    Site Solar Altitude Angle, !- Variable Name
+    Hourly;                    !- Reporting Frequency
+
 
 !-   ===========  ALL OBJECTS IN CLASS: OUTPUT:DIAGNOSTICS ===========
 
 Output:Diagnostics,
     DisplayExtraWarnings;    !- Key 1
-
