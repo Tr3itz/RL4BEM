@@ -1,6 +1,7 @@
 import os, sys
 import threading
 import queue
+import uuid
 import numpy as np
 from eppy.modeleditor import IDF 
 from typing import Any, Optional, Tuple, Dict, Mapping
@@ -28,7 +29,8 @@ class EnergyPlusRunner:
             ep_path: str, 
             building_idf: str, 
             weather_epw: str, 
-            out_dir: str='.', 
+            out_dir: str='.',
+            id: Optional[str | int]=None,
             rp_start: Optional[Mapping[str, int]]=None,
             rp_end: Optional[Mapping[str, int]]=None
         ):
@@ -39,6 +41,9 @@ class EnergyPlusRunner:
             from pyenergyplus.api import EnergyPlusAPI
         except ImportError:
             raise ImportError(f"EnergyPlus API is not accessible from installation path {self._ep_path}.")
+
+        # Unique ID
+        self.id = id
 
         # EnergyPlus
         self.api = EnergyPlusAPI()
@@ -61,6 +66,11 @@ class EnergyPlusRunner:
         # EnergyPlus thread
         self.state: Optional[Any] = None
         self.ep_thread: Optional[threading.Thread] = None
+
+    @property
+    def id(self) -> str | int:
+        """Energy Plus runner unique ID."""
+        return self._id
 
     @property
     def ep_path(self) -> str:
@@ -169,6 +179,10 @@ class EnergyPlusRunner:
         """Solar Global Horizontal Irradiance hourly evolution [W/m^2]."""
         return self._ghi
 
+    @id.setter
+    def id(self, new_id: Optional[str | int]):
+        self._id = uuid.uuid4().hex[:8] if new_id is None else new_id
+
     @ep_path.setter
     def ep_path(self, path: str):
         assert os.path.exists(path), f"EnergyPlus distro at {path} not found."
@@ -186,7 +200,7 @@ class EnergyPlusRunner:
 
     @out_dir.setter
     def out_dir(self, path: str):
-        self._out_dir = os.path.join(path, 'ep_output')
+        self._out_dir = os.path.join(path, f'ep_output_{self._id}')
         os.makedirs(self._out_dir, exist_ok=True)
 
     @var_handles.setter
@@ -278,7 +292,7 @@ class EnergyPlusRunner:
         if rp_start is not None or rp_end is not None:
             path_to_idf = self._building_idf.split('/')[:-1]
             base_idf = self._building_idf.split('/')[-1].split('.')[0]
-            self._building_idf = os.path.join('/'.join(path_to_idf), f'{base_idf}_custom_rp.idf')
+            self._building_idf = os.path.join('/'.join(path_to_idf), f'{base_idf}_custom_rp_{self._id}.idf')
             self._idf_obj.saveas(self._building_idf)
 
         # Set the run period attributes
