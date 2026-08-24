@@ -6,7 +6,7 @@
 **/wandb/*
 
 # Custom IDF file
-**/*_custom_rp.idf
+**/*_custom_rp*.idf
 
 # EnergyPlus output files
-**/ep_output/*
+**/ep_output*/*
