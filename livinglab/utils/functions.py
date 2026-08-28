@@ -91,7 +91,7 @@ class UtilsFunctions:
             total_hours += ey_dpm.sum()*24
 
             return total_hours
-        
+                    
 
 class KPIFunctions:
     """
