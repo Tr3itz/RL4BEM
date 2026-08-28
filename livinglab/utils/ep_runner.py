@@ -4,7 +4,8 @@ import queue
 import uuid
 import numpy as np
 from eppy.modeleditor import IDF 
-from typing import Any, Optional, Tuple, Dict, Mapping
+from pvlib.iotools.epw import read_epw
+from typing import Any, Optional, Union, Tuple, List, Dict, Mapping
 
 from livinglab.utils.functions import UtilsFunctions
 
@@ -23,7 +24,7 @@ class EnergyPlusRunner:
     :type weather_epw: str
     :param out_dir: Directory to store output EnergyPlus simulation results.
     :type out_dir: str
-    """ 
+    """
     def __init__(
             self, 
             ep_path: str, 
@@ -261,9 +262,89 @@ class EnergyPlusRunner:
             self.api.state_manager.delete_state(self.state)
             self.state = None
 
+        # Clear queues
+        with self.obs_queue.mutex:
+            self.obs_queue.queue.clear()
+        with self.action_queue.mutex:
+            self.action_queue.queue.clear()
+
         # Reset simulation variables
         self.simulation_started = False
         self.simulation_ended = False
+
+    def get_variable_value(self, handle_key: str) -> float:
+        """
+        Get the value of an output variable at the current `EnergyPlusRunner.simulation_time_step`.
+
+        Parameters
+        ----------
+        :param handle_key: Observation name associated to the handle to query.
+        :type handle_key: str
+
+        Returns
+        ----------
+        :return: the current value of the observation. 
+        :rtype: float
+        """
+        handle = self._var_handles.get(handle_key, None)
+        assert handle is not None, f"Invalid variable name `{handle_key}`."
+        return self.api.exchange.get_variable_value(self.state, handle)
+
+    def extract_kasuda_parameters(self) -> Mapping[str, Union[int, float]]:
+        """
+        Extract the required parameters for estimating the underground temperature through the Kasuda model.
+
+        Return
+        ----------
+        :return: a dictionary containing the Kasuda parameters.
+        :rtype: Mapping[str, Union[int, float]]
+        """
+        # Load the epw file
+        epw_df, _ = read_epw(self._weather_epw)
+    
+        # Extract required data
+        t_air = np.array(epw_df['temp_air'], dtype=np.float32)
+        ghi = np.array(epw_df['ghi'], dtype=np.float32)
+    
+        # Compute annual Sol-Air temperature and parameters
+        t_ground = self.sol_air_temperature(t_air=t_air, ghi=ghi)
+        t_mean = t_ground.mean()
+        amplitude = (t_ground.max() - t_ground.min()) / 2
+        min_day = int((t_ground.argmin() + 1) / 24) # <- ASSUMPTION: hourly observations
+    
+        return {'mean': t_mean, 'amplitude': amplitude, 't0': min_day}
+
+    def sol_air_temperature(
+            self,
+            t_air: Union[np.ndarray, List[float]], 
+            ghi: Union[np.ndarray, List[float]],
+            alpha: float=0.75, 
+            h_e: float=23.0
+        ) -> np.ndarray:
+        """
+        Compute the **temperature of the ground at a surface level** as a function of the 
+        _air temperature_ and the _solar irradiance_, following the Sol-Air formula [1]:
+
+                            T_sa = T_air + (alpha*G_tot) / h_e
+
+        Parameters
+        ----------
+        :param alpha: Surface solar absorptivity [W/m^2] (default=0.6 for bare soil).
+        :type alpha: float
+        :param h_e: External combined heat transfer coefficient [W/m^2K] (default=23.0 [1]).
+        :type h_e: float
+
+        References
+        ----------
+        [1] ASHRAE Handbook - Fundamentals, Ch. 18 (2021).
+        """
+        # Convert data to numpy arrays
+        t_air = np.asarray(t_air, dtype=np.float32)
+        ghi = np.asarray(ghi, dtype=np.float32)
+        
+        # Calclculate surface level temperature
+        ground_surface_temperature = t_air + (alpha + ghi) / h_e
+        return ground_surface_temperature
 
     def _set_run_period(self, rp_start: Optional[Mapping[str, int]], rp_end: Optional[Mapping[str, int]]):
         # Retrieve run period information from the building IDF
@@ -346,18 +427,18 @@ class EnergyPlusRunner:
         assert state is not None, "Cannot query EnergyPlus without state."
 
         # Global Horizontal Irradiance
-        dni = max(0.0, self.api.exchange.get_variable_value(state, self.var_handles['direct_normal_irradiance']))
-        dhi = max(0.0, self.api.exchange.get_variable_value(state, self.var_handles['diffuse_horizontal_irradiance']))
-        solar_alt = max(0.0, self.api.exchange.get_variable_value(state, self.var_handles['solar_altitude']))
+        dni = max(0.0, self.get_variable_value(handle_key='direct_normal_irradiance'))
+        dhi = max(0.0, self.get_variable_value(handle_key='diffuse_horizontal_irradiance'))
+        solar_alt = max(0.0, self.get_variable_value(handle_key='solar_altitude'))
         ghi = dhi + (dni * np.sin(np.radians(solar_alt)))
 
         # Update variables history
         time_step = self._simulation_time_step
-        self._indoor_dry_bulb_temperature[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['indoor_dry_bulb_temperature'])
-        self._indoor_relative_humidity[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['indoor_relative_humidity'])
-        self._outdoor_dry_bulb_temperature[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['outdoor_dry_bulb_temperature'])
-        self._outdoor_relative_humidity[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['outdoor_relative_humidity'])
-        self._wind_speed[time_step] = self.api.exchange.get_variable_value(state, self.var_handles['wind_speed'])
+        self._indoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='indoor_dry_bulb_temperature')
+        self._indoor_relative_humidity[time_step] = self.get_variable_value(handle_key='indoor_relative_humidity')
+        self._outdoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='outdoor_dry_bulb_temperature')
+        self._outdoor_relative_humidity[time_step] = self.get_variable_value(handle_key='outdoor_relative_humidity')
+        self._wind_speed[time_step] = self.get_variable_value(handle_key='wind_speed')
         self._dni[time_step] = dni
         self._dhi[time_step] = dhi
         self._ghi[time_step] = ghi
@@ -367,6 +448,7 @@ class EnergyPlusRunner:
             'hour': self.api.exchange.hour(state),
             'day_of_week': self.api.exchange.day_of_week(state),
             'day_of_month': self.api.exchange.day_of_month(state),
+            'day_of_year': self.api.exchange.day_of_year(state),
             'month': self.api.exchange.month(state),
             'year': self.api.exchange.year(state),
             'indoor_dry_bulb_temperature': self._indoor_dry_bulb_temperature[time_step],
