@@ -509,7 +509,7 @@ class LivingLabEnv(gym.Env, Environment):
         self._latest_obs = {k: sub_obs[-1][k] for k in sub_obs[0].keys()}
 
         # Compute reward
-        reward = self.reward_fn.calculate(observations=self._latest_obs)
+        reward = self.reward_fn.calculate(observations=self._latest_obs) / self.controls_per_hour
         self._episode_rewards[self.episode_time_step] = reward
 
         # Update internal variables
