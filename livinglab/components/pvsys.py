@@ -157,7 +157,7 @@ class PVLibSystem(BasePV):
         """
 
         # Estimate position of the sun
-        ts = pd.Timestamp(hour=min(hour, 23), day=dom, month=month, year=year, tz='UTC')
+        ts = pd.Timestamp(hour=min(hour, 23), day=dom, month=month, year=int(year), tz='UTC')
         sun_pos = pvlib.solarposition.get_solarposition(
             time=pd.DatetimeIndex([ts]),
             latitude=latitude,
@@ -207,5 +207,5 @@ class PVLibSystem(BasePV):
         )
 
         # Convert to kW
-        self._solar_generation[self.episode_time_step] = max(0.0, float(pac_w/1000.0))
+        self._solar_generation[self.episode_time_step] = max(0.0, float(pac_w/1000.0)*self.wh_conversion_ratio)
         return self._solar_generation[self.episode_time_step]

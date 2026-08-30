@@ -10,8 +10,8 @@ class SimpleThermostat(Environment):
 
     Parameters
     ----------
-    :param schedule: User-defined static daily setpoint.
-    :type schedule: List[Mapping[str, Any]]
+    :param schedule_metadata: User-defined static daily setpoint.
+    :type schedule_metadata: List[Mapping[str, Any]]
     :param comfort_band: Maximum accepted setpoint comfort difference (+/-) [°C] (default is 2.0).
     :type comfort_band: Optional[float]
     :param kwargs: Keyword arguments for `livinglab.base.Environment` initialization.
@@ -41,11 +41,12 @@ class SimpleThermostat(Environment):
 
     @property
     def indoor_dry_bulb_temperature_setpoint(self) -> float:
-        """User-defined temperature setpoint at the current `self.episode_time_step`"""
+        """User-defined temperature setpoint at the current `self.episode_time_step`."""
         return self._schedule[self.episode_time_step]
 
     @property
     def schedule_metadata(self) -> List[Mapping[str, Any]]:
+        """User-defined schedule."""
         return self._schedule_metadata
 
     @property
@@ -55,7 +56,7 @@ class SimpleThermostat(Environment):
 
     @property
     def comfort_band(self) -> float:
-        """Maximum accepted setpoint comfort difference (+/-) [°C]"""
+        """Maximum accepted setpoint comfort difference (+/-) [°C]."""
         return self._comfort_band
 
     @schedule_metadata.setter
@@ -99,5 +100,9 @@ class SimpleThermostat(Environment):
             # Fill daily schedule
             daily_schedule[start-1:end] = setpoint
 
-        repeats = self.episode_length // 24
+        # Repeat each setpoint per controls within an hour
+        daily_schedule = np.repeat(daily_schedule, repeats=self.controls_per_hour)
+
+        # Repeat the daily schedules
+        repeats = self.episode_length // (24*self.controls_per_hour)
         return np.concatenate([daily_schedule]*repeats, dtype=np.float32)
