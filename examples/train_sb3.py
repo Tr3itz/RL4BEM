@@ -137,11 +137,27 @@ def main(args):
     # 3. Initialize SB3 agent
     algo = getattr(sb3, args.algo, None)
     assert algo is not None, f"Unknown algorithm {args.algo}. Must be one of {sb3.__all__}."
-    agent = algo(
-        policy='MlpPolicy', 
-        env=env,
-        seed=args.seed     
-    )
+    if args.algo == 'PPO':
+        agent = sb3.PPO(
+            policy='MlpPolicy', 
+            env=env,
+            seed=args.seed,
+            batch_size=64,
+            n_epochs=40,
+            gamma=0.99,
+            gae_lambda=0.95,
+            clip_range=0.2,
+            ent_coef=0.0,
+            vf_coef=0.001,
+            max_grad_norm=40.0,
+            target_kl=0.02
+        )
+    else: 
+        agent = algo(
+            policy='MlpPolicy', 
+            env=env,
+            seed=args.seed     
+        )
 
     # 4. Train the agent
     _ = agent.learn(
