@@ -445,6 +445,7 @@ class EnergyPlusRunner:
 
         # Query EnergyPlus
         return {
+            'minute': self.api.exchange.minutes(state),
             'hour': self.api.exchange.hour(state),
             'day_of_week': self.api.exchange.day_of_week(state),
             'day_of_month': self.api.exchange.day_of_month(state),
@@ -498,6 +499,7 @@ class EnergyPlusRunner:
             # Wait for the action signal from the Gym env
             action = self.action_queue.get()
             if action is None:
+                self.api.runtime.stop_simulation(state)
                 return
 
             # Apply thermal demand actions into EnergyPlus

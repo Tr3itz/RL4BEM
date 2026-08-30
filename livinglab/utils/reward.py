@@ -38,6 +38,29 @@ class RewardFunction(ABC):
         pass
 
 
+class NetElectricityConsumptionFunction(RewardFunction):
+    """
+    Net electricity consumption reward.
+
+    This reward is designed to penalize large values of electricity imported from the grid.
+        
+    Parameters
+    ----------
+    :param env_metadata: Static information about the environment.
+    :type env_metadata: Mapping[str, Any]
+    """
+    def __init__(self, env_metadata: Mapping[str, Any]):
+        super().__init__(env_metadata)
+
+    def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
+
+        # Electricity consumption
+        e = observations['net_electricity_consumption']
+            
+        reward = -max(0.0, e)
+        return reward
+
+
 class ComfortRewardFunction(RewardFunction):
     """
     Thermal comfort reward function.
