@@ -13,13 +13,16 @@ class Environment(ABC):
     :type seed: Optional[int]
     :param episode_length: Time steps duration of a simulation episode.
     :type episode_length: Optional[int]
+    :param controls_per_hour: Number of control actions to perform in one hour of simulation (default 1).
+    :type controls_per_hour: int
     """
-    def __init__(self, seed: Optional[int]=None, episode_length: Optional[int]=None):
+    def __init__(self, seed: Optional[int]=None, episode_length: Optional[int]=None, controls_per_hour: int=1):
         # Environment seed for reproducibility
         self.seed = seed
 
         # Episodic info
         self.episode_length = episode_length
+        self.controls_per_hour = controls_per_hour
 
     @property
     def seed(self) -> int:
@@ -35,6 +38,16 @@ class Environment(ABC):
     def episode_time_step(self):
         """Current simulation episode time step."""
         return self._episode_time_step
+
+    @property
+    def controls_per_hour(self) -> int:
+        """Number of control actions to perform in one hour of simulation."""
+        return self._controls_per_hour
+
+    @property
+    def wh_conversion_ratio(self) -> float:
+        """Convertion ratio to go from W to Wh."""
+        return 1 / self.controls_per_hour
     
     @seed.setter
     def seed(self, seed: int):
@@ -45,9 +58,14 @@ class Environment(ABC):
         self._episode_length = val
 
     @episode_time_step.setter
-    def episode_time_step(self, new_step: int):
-        assert 0 <= new_step <= self._episode_length, f"Episode running time step exceeding episode length (timestep={new_step} >= length={self._episode_length})."
-        self._episode_time_step = new_step
+    def episode_time_step(self, t: int):
+        assert 0 <= t <= self._episode_length, f"Episode running time step exceeding episode length (timestep={t} >= length={self._episode_length})."
+        self._episode_time_step = t
+
+    @controls_per_hour.setter
+    def controls_per_hour(self, n: int):
+        assert n > 0, f"Invalid number of control actions per hour {n}. Must be > 0."
+        self._controls_per_hour = n
 
     def step(self):
         """Advance environment to the next time step."""
