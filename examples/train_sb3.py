@@ -1,5 +1,5 @@
 # SB3
-from stable_baselines3 import PPO
+import stable_baselines3 as sb3
 from stable_baselines3.common.callbacks import BaseCallback
 
 # Utils
@@ -42,6 +42,11 @@ class KPICallback(BaseCallback):
             'avg_global_peak': 'Average Global Peak [kWh]',
             'net_electricity_consumption': 'Total Electricity Consumption [kWh]'
         }
+        self.READABLE_ENV_INFO = {
+            'avg_indoor_temperature': 'Average Indoor Dry-bulb Temperature [°C]',
+            'avg_energy_from_heat_pump': 'Average MSHP Electrcity Consumption [kWh]',
+            'avg_thermal_demand': 'Average Thermal Load [kWh]'
+        }
 
     def _on_step(self) -> bool:
 
@@ -58,15 +63,23 @@ class KPICallback(BaseCallback):
                     'Training/EpLength': self.log_fn(self.ep_lengths)
                 }
 
+            # Console table
+            table = []
+
             # Retrieve KPIs
             kpis = info['kpis']
-            kpi_table = []
             for k, v in kpis.items():
                 key = self.READABLE_KPIS[k]
-                kpi_table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])
+                table.append([f'KPIs/{key}', f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])
                 self.kpis_h[k].append(v)
                 if self.wandb:
                     wandb_log.update({f'KPIs/{key}': self.log_fn(self.kpis_h[k])})
+
+            # Retrieve additional info
+            env = info['env']
+            for k, v in env.items():
+                key = self.READABLE_ENV_INFO[k]
+                table.append([f'Env/{key}',  v])
 
             # Log to wandb
             if self.wandb:
@@ -78,7 +91,7 @@ class KPICallback(BaseCallback):
                 f"\n - Reward: {ep_info['r']}"       +
                 f"\n - Length: {ep_info['l']}"
             )
-            print(tabulate(kpi_table, headers=['KPI', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
+            print(tabulate(table, headers=['Key', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
 
             # Update episode count
             self.ep_count += 1
@@ -90,9 +103,10 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description='Example on training an RL agent on LivingLab')
 
     # LivingLab configs
-    parser.add_argument('--config_path', type=str, default='../config/default_heating_no_battery.json', help="Path to JSON configuration file")
+    parser.add_argument('--config_path', type=str, default='../config/no_battery/default_heating.json', help="Path to JSON configuration file")
 
     # RL configs
+    parser.add_argument('--algo', type=str, required=True, help="RL Algorithm")
     parser.add_argument('--seed', type=int, default=1, help="Experiment seed")
     parser.add_argument('--episodes', type=int, default=1000, help="Training episodes")
 
@@ -116,30 +130,22 @@ def main(args):
         run = wandb.init(
             project=args.project,
             entity=args.entity,
-            name=f"PPO_SB3_seed{args.seed}_{datetime.now().strftime('%d-%m-%y_%H:%M:%S')}",
+            name=f"{args.algo}_SB3_seed{args.seed}_{datetime.now().strftime('%d-%m-%y_%H:%M:%S')}",
             group=args.group
         )
 
     # 3. Initialize SB3 agent
-    agent = PPO(
+    algo = getattr(sb3, args.algo, None)
+    assert algo is not None, f"Unknown algorithm {args.algo}. Must be one of {sb3.__all__}."
+    agent = algo(
         policy='MlpPolicy', 
         env=env,
-        n_steps=env.unwrapped.episode_length-1,
-        batch_size=64,      #
-        n_epochs=40,        #
-        gamma=0.99,         #
-        gae_lambda=0.95,    #
-        clip_range=0.2,     # -> from omnisafe/omnisafe/configs/on-policy/PPO.yaml
-        ent_coef=0.0,       #
-        vf_coef=0.001,      #
-        max_grad_norm=40.0, #
-        target_kl=0.02,     #
-        seed=args.seed      
+        seed=args.seed     
     )
 
     # 4. Train the agent
     _ = agent.learn(
-        total_timesteps=(env.unwrapped.episode_length-1)*args.episodes,
+        total_timesteps=env.unwrapped.episode_length*args.episodes,
         callback=callback
     )
 
