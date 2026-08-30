@@ -5,6 +5,7 @@
         "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
         "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
     },
+    "controls_per_hour": 1,
     "run_period": {
         "start":{
             "day": 1,
@@ -18,6 +19,14 @@
         }
     },
     "observations_metadata": {
+        "minute": {
+            "active": false,
+            "periodic": true,
+            "normalization_metadata":{
+                "min": 1,
+                "max": 60
+            }
+        },
         "hour": {
             "active": true,
             "periodic": true,
@@ -35,11 +44,19 @@
             }
         },
         "day_of_month": {
-            "active": true,
+            "active": false,
             "periodic": true,
             "normalization_metadata": {
                 "min": 1,
                 "max": 31
+            }
+        },
+        "day_of_year": {
+            "active": false,
+            "periodic": true,
+            "normalization_metadata": {
+                "min": 1,
+                "max": 365
             }
         },
         "month": {
@@ -89,50 +106,75 @@
             "active": true
         },
         "thermal_battery_soc": {
-            "active": false
+            "active": true
+        },
+        "underground_temperature": {
+            "active": true
         },
         "energy_from_battery": {
             "active": false
         },
         "thermal_demand": {
-            "active": false
+            "active": true
         },
         "energy_from_heat_pump": {
+            "active": false
+        },
+        "net_electricity_consumption": {
             "active": false
         }
     },
     "heat_pump_cfgs": {
-        "nominal_power": 4.12,
-        "efficiency": 0.25,
-        "mode": "cooling",
-        "target_temperature": {
-            "cooling": 8.0,
-            "heating": 45.0
+        "class": "MultiSourceHeatPump",
+        "attributes": {
+            "nominal_power": 4.12,
+            "efficiency": 0.25,
+            "mode": "cooling",
+            "tank_depth": 10.0,
+            "soil_alpha": 0.052,
+            "target_temperature": {
+                "cooling": 8.0,
+                "heating": 45.0
+            }
+        }
+    },
+    "thermal_battery_cfgs": {
+        "class": "ThermalBattery",
+        "attributes": {
+            "capacity": 4.0,
+            "efficiency": 0.95,
+            "loss_coef": 1e-05
         }
     },
     "pv_sys_cfgs": {
-        "inverter_efficiency": 0.96,
-        "kw_peak": 2.4
+        "class": "PVLibSystem",
+        "attributes":{
+            "inverter_efficiency": 0.96,
+            "kw_peak": 2.4
+        }
     },
     "thermostat_cfgs": {
-        "comfort_band": 2.0,
-        "schedule_metadata": [
-            {
-                "start": 1,
-                "end": 7,
-                "setpoint": 27.0
-            },
-            {
-                "start": 8,
-                "end": 18,
-                "setpoint": 25.0
-            },
-            {
-                "start": 19,
-                "end": 24,
-                "setpoint": 27.0
-            }
-        ]
+        "class": "SimpleThermostat",
+        "attributes": {
+            "comfort_band": 2.0,
+            "schedule_metadata": [
+                {
+                    "start": 1,
+                    "end": 7,
+                    "setpoint": 27.0
+                },
+                {
+                    "start": 8,
+                    "end": 18,
+                    "setpoint": 25.0
+                },
+                {
+                    "start": 19,
+                    "end": 24,
+                    "setpoint": 27.0
+                }
+            ]
+        }
     },
     "periodic_normalization": true,
     "reward_fn": {
