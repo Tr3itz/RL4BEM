@@ -269,6 +269,10 @@ class KPIFunctions:
         data['avg_hot_temperature_delta'] = data['hot_temperature_delta'].rolling(window=data.shape[0], min_periods=1).sum() / data[data['hot_temperature_delta'] > 0.0].shape[0]
         data['avg_cold_temperature_delta'] = data['cold_temperature_delta'].rolling(window=data.shape[0], min_periods=1).sum() / data[data['cold_temperature_delta'] > 0.0].shape[0]
 
+        # Fill NaN values
+        data['avg_hot_temperature_delta'].fillna(value=0.0, inplace=True)
+        data['avg_cold_temperature_delta'].fillna(value=0.0, inplace=True)
+
         return (
             data['discomfort'].to_numpy(dtype=np.float32),
             data['min_temperature_delta'].to_numpy(dtype=np.float32),
