@@ -903,7 +903,7 @@ class LivingLabEnv(gym.Env, Environment):
         """
         energy = thermal_battery_action * self.thermal_battery.capacity
         temperature = self._latest_obs['outdoor_dry_bulb_temperature']
-        doy=self._latest_obs['day_of_year'],
+        doy=self._latest_obs['day_of_year']
 
         # Charge the Thermal Battery via the Heat Pump
         if energy > 0.0:
