@@ -91,6 +91,27 @@ class UtilsFunctions:
             total_hours += ey_dpm.sum()*24
 
             return total_hours
+
+    @staticmethod
+    def hourly_freq_array(arr: np.ndarray, freq: int) -> np.ndarray:
+        """
+        Convert an array with any given frequency in its hourly format.
+
+        Parameters
+        ----------
+        :param arr: The array to convert to hourly frequency.
+        :type arr: np.ndarray
+        :param freq: The frequency as in number of elements per hour of `arr`.
+        :type freq: int
+
+        Returns
+        ---------
+        :return: the array in its hourly frequency
+        :rtype: np.ndarray
+        """
+
+        hourly_arr = arr.reshape(len(hourly_arr) // freq, freq)
+        return hourly_arr.sum(axis=1, dtype=arr.dtype)
                     
 
 class KPIFunctions:

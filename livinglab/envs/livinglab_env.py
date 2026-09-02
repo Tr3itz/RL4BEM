@@ -11,7 +11,7 @@ from livinglab.base import Environment
 from livinglab.utils import reward
 from livinglab.utils.ep_runner import EnergyPlusRunner
 from livinglab.utils.preprocessing import Normalize, PeriodicNormalization
-from livinglab.utils.functions import KPIFunctions
+from livinglab.utils.functions import UtilsFunctions, KPIFunctions
 
 
 class LivingLabEnv(gym.Env, Environment):
@@ -220,8 +220,12 @@ class LivingLabEnv(gym.Env, Environment):
             _info['env'] = {
                 'avg_indoor_temperature': self.indoor_dry_bulb_temperature.mean().item(),
                 'avg_energy_from_heat_pump': self.energy_from_heat_pump.mean().item(),
-                'avg_thermal_demand': self.thermal_demand.mean().item(),
+                'avg_thermal_demand': self.thermal_demand.mean().item()
             }
+            if self._thermal_battery is not None:
+                _info['env'].update({
+                    'avg_energy_from_battery': self.energy_from_battery.mean().item()
+                })
 
         return _info
 
@@ -516,18 +520,21 @@ class LivingLabEnv(gym.Env, Environment):
         self._indoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['indoor_dry_bulb_temperature']
         self._net_electricity_consumption[self.episode_time_step] = self.energy_from_heat_pump[self.episode_time_step]
         if self._pv_system is not None:
-           self._net_electricity_consumption[self.episode_time_step] -= self.pv_system.get_solar_generation(
-                hour=self._latest_obs['hour'],
-                dom=self._latest_obs['day_of_month'],
-                month=self._latest_obs['month'],
-                year=self._latest_obs['year'],
-                dni=self._latest_obs['direct_normal_irradiance'],
-                dhi=self._latest_obs['diffuse_horizontal_irradiance'],
-                ghi=self._latest_obs['global_horizontal_irradiance'],
-                outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
-                wind_speed=self._latest_obs['wind_speed'],
-                latitude=self.runner.latitude,
-                longitude=self.runner.longitude
+           self._net_electricity_consumption[self.episode_time_step] = max(
+               0.0,
+               self._net_electricity_consumption[self.episode_time_step] - self.pv_system.get_solar_generation(
+                    hour=self._latest_obs['hour'],
+                    dom=self._latest_obs['day_of_month'],
+                    month=self._latest_obs['month'],
+                    year=self._latest_obs['year'],
+                    dni=self._latest_obs['direct_normal_irradiance'],
+                    dhi=self._latest_obs['diffuse_horizontal_irradiance'],
+                    ghi=self._latest_obs['global_horizontal_irradiance'],
+                    outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
+                    wind_speed=self._latest_obs['wind_speed'],
+                    latitude=self.runner.latitude,
+                    longitude=self.runner.longitude
+                )
             )
 
         # Advance to the next timestep
@@ -952,18 +959,21 @@ class LivingLabEnv(gym.Env, Environment):
         kpis['avg_indoor_hot_dry_bulb_temperature_delta'] = avg_hot_temperature_delta[-1]
         kpis['avg_indoor_cold_dry_bulb_temperature_delta'] = avg_cold_temperature_delta[-1]
 
+        # Reshape electricity consumption to match an hourly format
+        hourly_electricity_consumption = UtilsFunctions.hourly_freq_array(arr=self.net_electricity_consumption[:self.episode_time_step+1], freq=self._controls_per_hour)
+
         # Ramping
-        ramping = KPIFunctions.ramping(net_electricity_consumption=self.net_electricity_consumption[:self.episode_time_step+1])
+        ramping = KPIFunctions.ramping(net_electricity_consumption=hourly_electricity_consumption)
         kpis['ramping'] = ramping[-1]
 
         # Global and Daily peak
-        daily_peak = KPIFunctions.peak(net_electricity_consumption=self.net_electricity_consumption[:self.episode_time_step+1], window=24*self.controls_per_hour)
-        global_peak = KPIFunctions.peak(net_electricity_consumption=self.net_electricity_consumption[:self.episode_time_step+1], window=self.episode_length)
+        daily_peak = KPIFunctions.peak(net_electricity_consumption=hourly_electricity_consumption, window=24)
+        global_peak = KPIFunctions.peak(net_electricity_consumption=hourly_electricity_consumption, window=self.episode_length)
         kpis['avg_daily_peak'] = daily_peak[-1]
         kpis['avg_global_peak'] = global_peak[-1]
 
         # Net electricity consumption
-        net_electricity_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=self.net_electricity_consumption[:self.episode_time_step+1])
+        net_electricity_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_electricity_consumption)
         kpis['net_electricity_consumption'] = net_electricity_consumption[-1]
 
         return kpis
