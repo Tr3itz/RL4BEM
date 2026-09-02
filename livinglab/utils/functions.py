@@ -110,7 +110,7 @@ class UtilsFunctions:
         :rtype: np.ndarray
         """
 
-        hourly_arr = arr.reshape(len(hourly_arr) // freq, freq)
+        hourly_arr = arr.reshape(len(arr) // freq, freq)
         return hourly_arr.sum(axis=1, dtype=arr.dtype)
                     
 
@@ -174,14 +174,16 @@ class KPIFunctions:
         return data['net_electricity_consumption'].to_numpy(dtype=np.float32)
 
     @staticmethod
-    def electricity_consumption(net_electricity_consumption: Union[np.ndarray, List[float]]) -> np.ndarray:
+    def electricity_consumption(net_electricity_consumption: Union[np.ndarray, List[float]], window: int=1) -> np.ndarray:
         """
-        Compute the rolling sum of electricity consumption.
+        Compute the rolling statistics about electricity consumption.
 
         Parameters
         ----------
         :param net_electricity_consumption: Electricity consumption time series.
         :type net_electricity_consumption: Union[np.ndarray, List[float]]
+        :param window: Period window to compute statistics (default is 1 - hourly window)
+        :type window: int
             
         Returns
         ----------
@@ -194,10 +196,16 @@ class KPIFunctions:
         of electical energy to the grid.
         """
 
-        data = pd.DataFrame({'net_electricity_consumption':np.asarray(net_electricity_consumption, dtype=np.float32)})
-        data['electricity_consumption'] = data['net_electricity_consumption'].rolling(window=data.shape[0],min_periods=1).sum()
-        
-        return data['electricity_consumption'].to_numpy(dtype=np.float32)
+        # Reshape w.r.t. window size
+        N = len(net_electricity_consumption)
+        net_electricity_consumption = net_electricity_consumption.reshape(N // window, window)
+
+        # Compute statistics
+        tot_electricity_consumption = net_electricity_consumption.sum(axis=1)       
+        return (
+            tot_electricity_consumption.sum(dtype=net_electricity_consumption.dtype),
+            tot_electricity_consumption.mean(dtype=net_electricity_consumption.dtype)
+        )
     
     @staticmethod
     def cost(cost: Union[np.ndarray, List[float]]) -> np.ndarray:
@@ -291,8 +299,8 @@ class KPIFunctions:
         data['avg_cold_temperature_delta'] = data['cold_temperature_delta'].rolling(window=data.shape[0], min_periods=1).sum() / data[data['cold_temperature_delta'] > 0.0].shape[0]
 
         # Fill NaN values
-        data['avg_hot_temperature_delta'].fillna(value=0.0, inplace=True)
-        data['avg_cold_temperature_delta'].fillna(value=0.0, inplace=True)
+        data['avg_hot_temperature_delta'] = data['avg_hot_temperature_delta'].fillna(value=0.0)
+        data['avg_cold_temperature_delta'] = data['avg_cold_temperature_delta'].fillna(value=0.0)
 
         return (
             data['discomfort'].to_numpy(dtype=np.float32),
