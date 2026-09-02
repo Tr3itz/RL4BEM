@@ -216,17 +216,6 @@ class LivingLabEnv(gym.Env, Environment):
             # KPIs
             _info['kpis'] = self.get_kpis()
 
-            # Env info
-            _info['env'] = {
-                'avg_indoor_temperature': self.indoor_dry_bulb_temperature.mean().item(),
-                'avg_energy_from_heat_pump': self.energy_from_heat_pump.mean().item(),
-                'avg_thermal_demand': self.thermal_demand.mean().item()
-            }
-            if self._thermal_battery is not None:
-                _info['env'].update({
-                    'avg_energy_from_battery': self.energy_from_battery.mean().item()
-                })
-
         return _info
 
     @property
@@ -387,7 +376,8 @@ class LivingLabEnv(gym.Env, Environment):
     def periodic_observations_metadata(self, metadata: Mapping[str, Optional[Iterable[Union[int, float]]]]):
         if metadata is None:
             metadata = {
-                'hour': range(0, 24), 
+                'minute': range(1, 61),
+                'hour': range(1, 25), 
                 'month': range(1, 13), 
                 'day_of_week': range(1, 8), 
                 'day_of_month': range(1, 32), 
@@ -504,7 +494,7 @@ class LivingLabEnv(gym.Env, Environment):
         sub_obs = []
         for _ in range(self.runner.timesteps_per_hour // self.controls_per_hour):
             # Send the generated thermal demand to EnergyPlus
-            demand = self._thermal_demand[self.episode_time_step] * self.controls_per_hour * 1000
+            demand = self._thermal_demand[self.episode_time_step] * self.controls_per_hour * 1000 # -> from kWh to W
             self.runner.action_queue.put(demand if self.heat_pump.mode == 'heating' else -demand)
             # Retrieve new state from EnergyPlus
             sub_obs.append(self.observations(include_all=True, periodic_normalization=False, names=True))
@@ -959,8 +949,11 @@ class LivingLabEnv(gym.Env, Environment):
         kpis['avg_indoor_hot_dry_bulb_temperature_delta'] = avg_hot_temperature_delta[-1]
         kpis['avg_indoor_cold_dry_bulb_temperature_delta'] = avg_cold_temperature_delta[-1]
 
-        # Reshape electricity consumption to match an hourly format
+        # Reshape energy quantities to match an hourly format
         hourly_electricity_consumption = UtilsFunctions.hourly_freq_array(arr=self.net_electricity_consumption[:self.episode_time_step+1], freq=self._controls_per_hour)
+        hourly_energy_from_hp = UtilsFunctions.hourly_freq_array(arr=self.energy_from_heat_pump[:self.episode_time_step+1], freq=self._controls_per_hour)
+        hourly_thermal_demand = UtilsFunctions.hourly_freq_array(arr=self._thermal_demand[:self.episode_time_step+1], freq=self._controls_per_hour)
+        hourly_energy_from_battery = UtilsFunctions.hourly_freq_array(arr=self.energy_from_battery[:self.episode_time_step+1], freq=self._controls_per_hour)
 
         # Ramping
         ramping = KPIFunctions.ramping(net_electricity_consumption=hourly_electricity_consumption)
@@ -973,8 +966,32 @@ class LivingLabEnv(gym.Env, Environment):
         kpis['avg_global_peak'] = global_peak[-1]
 
         # Net electricity consumption
-        net_electricity_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_electricity_consumption)
-        kpis['net_electricity_consumption'] = net_electricity_consumption[-1]
+        tot_electricity_consumption, avg_hourly_electricity_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_electricity_consumption)
+        _, avg_daily_electricity_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_electricity_consumption, window=24)
+        kpis['tot_electricity_consumption'] = tot_electricity_consumption
+        kpis['avg_hourly_electricity_consumption'] = avg_hourly_electricity_consumption
+        kpis['avg_daily_electricity_consumption'] = avg_daily_electricity_consumption
+
+        # Heat Pump electricity consumption
+        tot_hp_consumption, avg_hourly_hp_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_hp)
+        _, avg_daily_hp_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_hp, window=24)
+        kpis['tot_hp_consumption'] = tot_hp_consumption
+        kpis['avg_hourly_hp_consumption'] = avg_hourly_hp_consumption
+        kpis['avg_daily_hp_consumption'] = avg_daily_hp_consumption
+
+        # Generated thermal demand
+        tot_thermal_demand, avg_hourly_thermal_demand = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_thermal_demand)
+        _, avg_daily_thermal_demand = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_thermal_demand, window=24)
+        kpis['tot_thermal_load'] = tot_thermal_demand
+        kpis['avg_hourly_thermal_load'] = avg_hourly_thermal_demand
+        kpis['avg_daily_thermal_load'] = avg_daily_thermal_demand
+
+        # Battery consumption/generation
+        tot_energy_from_battery, avg_hourly_energy_from_battery = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_battery)
+        _, avg_daily_energy_from_battery = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_battery, window=24)
+        kpis['tot_energy_from_battery'] = tot_energy_from_battery
+        kpis['avg_hourly_energy_from_battery'] = avg_hourly_energy_from_battery
+        kpis['avg_daily_energy_from_battery'] = avg_daily_energy_from_battery
 
         return kpis
 
