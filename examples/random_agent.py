@@ -4,7 +4,7 @@ from livinglab.utils.wrappers import NormalizedSpaceWrapper
 
 def init_env() -> LivingLabEnv:
     return LivingLabEnv.from_json(
-        config='../config/no_battery/default_cooling.json', 
+        config='../config/with_battery/cooling_15min_step.json', 
         update={'run_period': {
             'start': {
                 'day': 1,
@@ -70,9 +70,17 @@ def random_agent():
         _, _, _, _, info = env.step(action=action)
 
     print(f'\n=== RANDOM AGENT RESULTS ===')
-    print(f"- Average reward: {info['reward']['mean']:.3f}")
-    print(f"- Average discomfort: {info['kpis']['discomfort']:.4f}")
-    print(f"- Average electricity consumption: {info['kpis']['net_electricity_consumption']:.3f}")
+    print(f"- Reward: {info['reward']['mean']:.3f}")
+    print(f"- Discomfort: {info['kpis']['discomfort']:.4f}")
+    print(f"- Total electricity consumption: {info['kpis']['tot_electricity_consumption']:.3f}")
+    print(f"- Average hourly electricity consumption: {info['kpis']['avg_hourly_electricity_consumption']:.3f}")
+    print(f"- Average daily electricity consumption: {info['kpis']['avg_daily_electricity_consumption']:.3f}")
+    print(f"- Total heat pump consumption (thermal load): {info['kpis']['tot_hp_consumption']:.3f} ({info['kpis']['tot_thermal_load']:.3f})")
+    print(f"- Average hourly heat pump consumption (thermal load): {info['kpis']['avg_hourly_hp_consumption']:.3f} ({info['kpis']['avg_hourly_thermal_load']:.3f})")
+    print(f"- Average daily heat pump consumption (thermal load): {info['kpis']['avg_daily_hp_consumption']:.3f} ({info['kpis']['avg_daily_thermal_load']:.3f})")
+    print(f"- Total energy from battery: {info['kpis']['tot_energy_from_battery']:.3f}")
+    print(f"- Average hourly energy from battery: {info['kpis']['avg_hourly_energy_from_battery']:.3f}")
+    print(f"- Average daily energy from battery: {info['kpis']['avg_daily_energy_from_battery']:.3f}")
 
     env.close()
 
