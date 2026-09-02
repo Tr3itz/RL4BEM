@@ -3,6 +3,7 @@ import stable_baselines3 as sb3
 from stable_baselines3.common.callbacks import BaseCallback
 
 # Utils
+import os, json
 import wandb
 import argparse
 import warnings; warnings.filterwarnings('ignore')
@@ -40,12 +41,18 @@ class KPICallback(BaseCallback):
             'ramping': 'Ramping [kWh]',
             'avg_daily_peak': 'Average Daily Peak [kWh]',
             'avg_global_peak': 'Average Global Peak [kWh]',
-            'net_electricity_consumption': 'Total Electricity Consumption [kWh]'
-        }
-        self.READABLE_ENV_INFO = {
-            'avg_indoor_temperature': 'Average Indoor Dry-bulb Temperature [°C]',
-            'avg_energy_from_heat_pump': 'Average MSHP Electrcity Consumption [kWh]',
-            'avg_thermal_demand': 'Average Thermal Load [kWh]'
+            'tot_electricity_consumption': 'Total Electricity Consumption [kWh]',
+            'avg_hourly_electricity_consumption': 'Average Hourly Electricity Consumption [kWh]',
+            'avg_daily_electricity_consumption': 'Average Daily Electricity Consumption [kWh]',
+            'tot_hp_consumption': 'Total Heat Pump Consumption [kWh]',
+            'avg_hourly_hp_consumption': 'Average Hourly Heat Pump Consumption [kWh]',
+            'avg_daily_hp_consumption': 'Average Daily Heat Pump Consumption [kWh]',
+            'tot_thermal_load': 'Total Thermal Load [kWh]',
+            'avg_hourly_thermal_load': 'Average Hourly Thermal Load [kWh]',
+            'avg_daily_thermal_load': 'Average Daily Thermal Load [kWh]',
+            'tot_energy_from_battery': 'Total Battery Energy Balance [kWh]',
+            'avg_hourly_energy_from_battery': 'Average Hourly Battery Energy Balance [kWh]',
+            'avg_daily_energy_from_battery': 'Average Daily Battery Energy Balance [kWh]',
         }
 
     def _on_step(self) -> bool:
@@ -70,16 +77,10 @@ class KPICallback(BaseCallback):
             kpis = info['kpis']
             for k, v in kpis.items():
                 key = self.READABLE_KPIS[k]
-                table.append([f'KPIs/{key}', f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])
+                table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])
                 self.kpis_h[k].append(v)
                 if self.wandb:
-                    wandb_log.update({f'KPIs/{key}': self.log_fn(self.kpis_h[k])})
-
-            # Retrieve additional info
-            env = info['env']
-            for k, v in env.items():
-                key = self.READABLE_ENV_INFO[k]
-                table.append([f'Env/{key}',  v])
+                    wandb_log.update({key: self.log_fn(self.kpis_h[k])})
 
             # Log to wandb
             if self.wandb:
@@ -91,7 +92,7 @@ class KPICallback(BaseCallback):
                 f"\n - Reward: {ep_info['r']}"       +
                 f"\n - Length: {ep_info['l']}"
             )
-            print(tabulate(table, headers=['Key', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
+            print(tabulate(table, headers=['KPI', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
 
             # Update episode count
             self.ep_count += 1
@@ -103,6 +104,7 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description='Example on training an RL agent on LivingLab')
 
     # LivingLab configs
+    parser.add_argument('--exp_name', type=str, nargs='?', help="Name of the experiment")
     parser.add_argument('--config_path', type=str, default='../config/no_battery/default_heating.json', help="Path to JSON configuration file")
 
     # RL configs
@@ -120,21 +122,29 @@ def parse_arguments():
 
 
 def main(args):
-    # 1. Initialize and wrap the environment for observation/action normalziation
-    env = LivingLabEnv.from_json(config=args.config_path, update={'seed': args.seed})
+    # 1. Create the experiment dir
+    exp_name = args.exp_name if args.exp_name is not None else f"{args.algo}_{datetime.now().strftime('%d-%m-%y_%H:%M:%S')}"
+    exp_dir = f'./models/{exp_name}'
+    os.makedirs(exp_dir, exist_ok=True)
+    
+    # 2. Initialize and wrap the environment for observation/action normalziation
+    env_cfgs = LivingLabEnv.from_json(config=args.config_path, update={'seed': args.seed}, init=False)
+    with open(os.path.join(exp_dir, f'env_cfgs_seed{args.seed}.json'), 'w') as f:
+        json.dump(env_cfgs, f)
+    env = LivingLabEnv(**env_cfgs)
     env = NormalizedSpaceWrapper(env)
 
-    # 2. Initialize the callback and optional wandb run
+    # 3. Initialize the callback and optional wandb run
     callback = KPICallback(wandb=args.wandb)
     if args.wandb:
         run = wandb.init(
             project=args.project,
             entity=args.entity,
-            name=f"{args.algo}_SB3_seed{args.seed}_{datetime.now().strftime('%d-%m-%y_%H:%M:%S')}",
+            name=f'{exp_name}_{args.seed}',
             group=args.group
         )
 
-    # 3. Initialize SB3 agent
+    # 4. Initialize SB3 agent
     algo = getattr(sb3, args.algo, None)
     assert algo is not None, f"Unknown algorithm {args.algo}. Must be one of {sb3.__all__}."
     if args.algo == 'PPO':
@@ -159,13 +169,16 @@ def main(args):
             seed=args.seed     
         )
 
-    # 4. Train the agent
+    # 5. Train the agent
     _ = agent.learn(
         total_timesteps=env.unwrapped.episode_length*args.episodes,
         callback=callback
     )
 
-    # 5. (Optional) Terminate wandb run
+    # 6. Save the policy
+    agent.save(os.path.join(exp_dir, f'{args.algo}_seed{args.seed}'))
+
+    # 7. (Optional) Terminate wandb run
     if args.wandb:
         run.finish()
 
