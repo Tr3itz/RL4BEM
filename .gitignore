@@ -1,0 +1,12 @@
+# Artifacts
+**/.vscode/*
+**/.idea/*
+**/__pycache__/*
+**/*.egg-info/*
+**/wandb/*
+
+# Custom IDF file
+**/*_custom_rp*.idf
+
+# EnergyPlus output files
+**/ep_output*/*

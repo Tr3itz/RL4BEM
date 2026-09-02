@@ -1,0 +1,1021 @@
+import os
+import json
+import gymnasium as gym
+from gymnasium import spaces
+import numpy as np
+from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, Callable
+from typing_extensions import Self
+
+from livinglab import components
+from livinglab.base import Environment
+from livinglab.utils import reward
+from livinglab.utils.ep_runner import EnergyPlusRunner
+from livinglab.utils.preprocessing import Normalize, PeriodicNormalization
+from livinglab.utils.functions import UtilsFunctions, KPIFunctions
+
+
+class LivingLabEnv(gym.Env, Environment):
+    """
+    Official environment of **Benchmarking Reinforcement Learning for Multi-source HVAC Control and Building Energy Management**.
+
+    Parameters
+    ----------
+    :param seed: Environment seed for experiment reproducibility.
+    :type seed: int
+    :param base_path: Base directory to retrieve simu lation data from.
+    :type base_path: str
+    :param ep_kwargs: Keyword arguments for `EnergyPlusRunner` initialization.
+    :type ep_kwargs: Mapping[str, Any]
+    :param rp_start: Starting point of EnergyPlus run period (default `None`, the run period of the building IDF file will be used).
+    :type rp_start: Optional[Mapping[str, int]]
+    :param rp_end: Ending point of EnergyPlus run period (default `None`, the run period of the building IDF file will be used).
+    :type rp_end: Optional[Mapping[str, int]]
+    :param controls_per_hour: Number of control actions to perform in one hour of simulation (default 1).
+    :type controls_per_hour: int
+    :param heat_pump_cfgs: Configurations for `HeatPump` initialization.
+    :type heat_pump_cfgs: Mapping[str, Any]
+    :param thermal_battery_cfgs: Configurations for `ThermalBattery` initialization (default `None`, only the heat pump will be controlled).
+    :type thermal_battery_cfgs: Optional[Mapping[str, Any]]
+    :param thermostat_cfgs: Configurations for `SimpleThermostat` initialization.
+    :type thermostat_cfgs: Mapping[str, Any]
+    :param active_observations: List of observation names returned by the enviornment at each timestep.
+    :type active_observations: Iterable[str]
+    :param inactive_observations: List of observation names hidden within the environment, and kept for reward calulation or other functions.
+    :type inactive_observations: Iterable[str]
+    :param observations_metadata: Observation information used for normalization (default `None`).
+    :type observations_metadata: Optional[Mapping[str, Iterable[float]]]
+    :param periodic_observations_metadata: Temporal observations information for periodic normalzation (default `None`).
+    :type periodic_observations_metadata: Optional[Mapping[str, Iterable[float]]]
+
+    References
+    ----------
+    [1]
+
+    NOTE
+    ----------
+    The schema of `rp_start`/`rp_end` is:
+    ```
+    {
+        "day": <run_period_day>,
+        "month": <run_period_month>,
+        "year": <run_period_year>
+    }
+    ```
+    """
+    def __init__(
+            self,
+            ep_kwargs: Mapping[str, Any],
+            active_observations: Iterable[str],
+            heat_pump_cfgs: Mapping[str, Any],
+            thermostat_cfgs: Mapping[str, Any],
+            reward_fn: Mapping[str, Any],
+            seed: int=42, 
+            base_path: str='../data',
+            rp_start: Optional[Mapping[str, int]]=None,
+            rp_end: Optional[Mapping[str, int]]=None,
+            thermal_battery_cfgs: Optional[Mapping[str, Any]]=None,
+            pv_sys_cfgs: Optional[Mapping[str, Any]]=None,
+            controls_per_hour: int=1,
+            inactive_observations: Iterable[str]=[],
+            observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
+            periodic_observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
+            periodic_normalization: bool=False,
+        ):
+        super().__init__(seed=seed, controls_per_hour=controls_per_hour)
+
+        # EnergyPlus thread runner
+        ep_kwargs.update({
+            'building_idf': os.path.join(base_path, ep_kwargs['building_idf'].lstrip('/')),
+            'weather_epw': os.path.join(base_path, ep_kwargs['weather_epw'].lstrip('/'))
+        })
+        self.runner = EnergyPlusRunner(**ep_kwargs, rp_start=rp_start, rp_end=rp_end)
+        assert self.runner.timesteps_per_hour >= self.controls_per_hour, \
+            f"Number of control actions per hour ({self.controls_per_hour}) is greater than EnergyPlus hourly " + \
+            f"simulation steps ({self.runner.timesteps_per_hour})"
+        assert self.runner.timesteps_per_hour % self.controls_per_hour == 0, \
+            f"Number of controls per hour ({self.controls_per_hour}) is not a divider of EnergyPlus hourly " + \
+            f"simulation steps ({self.runner.timesteps_per_hour})"
+        self.episode_length = self.runner.simulation_length * self.controls_per_hour
+
+        # HVAC and devices
+        self.heat_pump = self._load_component(cfgs=heat_pump_cfgs)
+        self.thermal_battery = self._load_component(cfgs=thermal_battery_cfgs)
+        self.pv_system = self._load_component(cfgs=pv_sys_cfgs)
+
+        # Thermostat
+        self.thermostat = self._load_component(cfgs=thermostat_cfgs)
+
+        # Observations metadata
+        self.observations_metadata = observations_metadata
+        self.periodic_observations_metadata = periodic_observations_metadata
+        self.periodic_normalization = periodic_normalization
+
+        # Active/Inactive observations
+        self.active_observations = active_observations
+        self.inactive_observations = inactive_observations
+
+        # Observation/Action Space
+        self.observation_space = self.estimate_observation_space()
+        self.action_space = self.estimate_action_space()
+
+        # Reward function
+        reward_cls = getattr(reward, reward_fn['class'], None)
+        assert reward_cls is not None, f"Unknown reward function {reward_cls}."
+        reward_attrs = reward_fn.get('attributes', {})
+        self.reward_fn: reward.RewardFunction = reward_cls(env_metadata=self.env_metadata, **reward_attrs)
+
+    @staticmethod
+    def from_json(config: Union[str, Mapping[str, Any]], update: Optional[Mapping[str, Any]]=None, init: bool=True) -> Union[Self, Mapping[str, Any]]:
+        """
+        Load either an instance of `LivingLabEnv` or the initialization `kwargs` from a json configuration file.
+
+        Parameters
+        ----------
+        :param config: Either the path to the configuration file or the configurations as mapping.
+        :type config: Union[str, Mapping[str, Any]]
+        :param update: Configurations to update with different values (defaulte is `None`).
+        :type update: Optional[Mapping[str, Any]]
+        :param init: Whether to returned an initialized environment.
+        :type init: bool
+
+        Returns
+        ----------
+        :return: the corresponding environment instance or the initialization `kwargs`.
+        :rtype: Union[LivingLabEnv, Mapping[str, Any]]
+        """
+        kwargs = {}
+
+        # Load JSON configuration file
+        if isinstance(config, str):
+            with open(config, 'r') as f:
+                config = json.load(f)
+
+        # Update configurations
+        if update is not None:
+            config.update(**update)
+
+        # Manage EnergyPlus run period
+        run_period = config.pop('run_period', {})
+        for key, info in run_period.items():
+            kwargs.update({f'rp_{key}': {**info}})
+
+        # Manage observations
+        observations_metadata = config.pop('observations_metadata')
+        for key, metadata in observations_metadata.items():
+            active_key = 'active' if metadata.get('active', False) else 'inactive'
+            periodic = metadata.get('periodic', False)
+
+            # Active/Inactive
+            temp = kwargs.get(f'{active_key}_observations', [])
+            kwargs.update({f'{active_key}_observations': temp + [key]})
+
+            # (Non)-Periodic
+            info = metadata.get('normalization_metadata', {})
+            min_, max_ = info.get('min', None), info.get('max', None)
+            assert not ((min_ is None) ^ (max_ is None)), f"Half-defined normalization metadata for {key}: ({min_, max_})."
+            if periodic:
+                temp = kwargs.get('periodic_observations_metadata', {})
+                temp[key] = (min_, max_+1 if max_ is not None else max_)
+                kwargs.update({'periodic_observations_metadata': temp})
+            else:
+                temp = kwargs.get('observations_metadata', {})
+                temp[key] = (min_, max_)
+                kwargs.update({'observations_metadata': temp})
+
+        # ASSUMPTION: the rest of the configuration matches the class interface
+        kwargs.update(**config)
+
+        if init:
+            return LivingLabEnv(**kwargs)
+        else:
+            return kwargs
+
+    @property
+    def terminated(self) -> bool:
+        """LivingLabEnv termination signal. True when EnergyPlus successfully terminated its simulation."""
+        return self.runner is not None and self.runner.simulation_ended
+
+    @property
+    def truncated(self) -> bool:
+        """LivingLabEnv truncation signal (always `False`)."""
+        return False
+
+    @property
+    def info(self) -> Dict[str, Any]:
+        """Information dictionary returned upon calling `self.step()`."""
+        _info = {}
+        if self.terminated:
+            # Reward
+            _info['reward'] = {
+                'min': self.episode_rewards.min().item(),
+                'max': self.episode_rewards.max().item(),
+                'sum': self.episode_rewards.sum().item(),
+                'mean': self.episode_rewards.mean().item(),
+            }
+
+            # KPIs
+            _info['kpis'] = self.get_kpis()
+
+        return _info
+
+    @property
+    def observation_space(self) -> spaces.Box:
+        """Gymnasium observation space."""
+        return self._observation_space
+
+    @property
+    def action_space(self) -> spaces.Box:
+        """Gymnasium action space."""
+        return self._action_space
+
+    @property
+    def runner(self) -> Optional[EnergyPlusRunner]:
+        """EnergyPlus backgound thread object."""
+        return getattr(self, '_runner', None)
+
+    @property
+    def observations_metadata(self) -> Mapping[str, Tuple[float]]:
+        """Observations min/max values for MinMax normalization."""
+        return self._observations_metadata
+
+    @property
+    def periodic_observations_metadata(self) -> Mapping[str, Iterable]:
+        """Periodic temporal observations min/max values for periodic normalization."""
+        return self._periodic_observations_metadata
+
+    @property
+    def periodic_normalization(self) -> bool:
+        """Flag to enable periodic normalization of temporal values prior to MinMax normalization."""
+        return self._periodic_normalization
+
+    @property
+    def active_observations(self) -> Iterable[str]:
+        """List of observation names returned at each `.reset()` or `.step()` call."""
+        return self._active_observations
+
+    @property
+    def inactive_observations(self) -> Iterable[str]:
+        """List of observation names hidden by `LivingLabEnv`, but possibly used behind the scenes."""
+        return self._inactive_observations
+
+    @property
+    def observation_low_limit(self) -> Mapping[str, float]:
+        """Non-normalized observation space low values."""
+        return self._observation_low_limit
+    
+    @property
+    def observation_high_limit(self) -> Mapping[str, float]:
+        """Non-normalized observation space high values."""
+        return self._observation_high_limit
+
+    @property
+    def heat_pump(self) -> components.HeatPump:
+        """Heat Pump device for space conditioning."""
+        return self._heat_pump
+
+    @property
+    def thermal_battery(self) -> Optional[components.ThermalBattery]:
+        """Thermal Battery device for thermal energy storage."""
+        return self._thermal_battery
+
+    @property
+    def pv_system(self) -> Optional[components.PVLibSystem]:
+        """Photovoltaic System."""
+        return self._pv_system
+
+    @property
+    def energy_from_heat_pump(self) -> np.ndarray:
+        """Electricity consumed by the heat pump [kWh]."""
+        return self.heat_pump.electricity_consumption
+
+    @property
+    def thermal_battery_soc(self) -> np.ndarray:
+        """`self.thermal_battery` State of Charge (0.0 if None) [%]."""
+        return np.zeros(self.episode_length, dtype=np.float32) if self.thermal_battery is None else self.thermal_battery.soc
+
+    @property
+    def energy_from_battery(self) -> np.ndarray:
+        """Thermal energy drawn/generated by `self.thermal_battery` (0.0 if None) [kWh]."""
+        return np.zeros(self.episode_length, dtype=np.float32) if self.thermal_battery is None else self.thermal_battery.energy_balance
+
+    @property
+    def solar_generation(self) -> np.ndarray:
+        """Amount of electrical energy generated by the PV system (0.0 if None) [kWh]."""
+        return np.zeros(self.episode_length, dtype=np.float32) if self.pv_system is None else self.pv_system.solar_generation
+
+    @property
+    def thermostat(self) -> components.SimpleThermostat:
+        """Thermostat for user-defined comfort temperature setpoint."""
+        return self._thermostat
+
+    @property
+    def latest_obs(self) -> Mapping[str, float]:
+        """Latest named observations returned by `LivingLabEnv`."""
+        return self._latest_obs
+
+    @property
+    def env_metadata(self) -> Mapping[str, Any]:
+        """`LivingLabEnv`static information."""
+        rp_start, rp_end = self.runner.run_period
+
+        return {
+            'run_period_start': rp_start,
+            'run_period_end': rp_end,
+            'active_observations': self._active_observations,
+            'episode_length': self.episode_length,
+            'thermostat': self.thermostat.get_metadata(),
+            'heat_pump': self.heat_pump.get_metadata(),
+            'pv_system': (
+                {} if self.pv_system is None
+                else self.pv_system.get_metadata()
+            ),
+            'thermal_battery': (
+                {} if self.thermal_battery is None
+                else self.thermal_battery.get_metadata()
+            )
+        }
+
+    @property
+    def episode_rewards(self) -> np.ndarray:
+        """List of rewards achieved within an episode."""
+        return self._episode_rewards
+
+    @property
+    def thermal_demand(self) -> np.ndarray:
+        """Episodic thermal demand generated by controlling the Heat Pump [kW]."""
+        return self._thermal_demand
+
+    @property
+    def indoor_dry_bulb_temperature(self) -> np.ndarray:
+        """Episodic indoor dry-bulb temperature evoultion [°C]."""
+        return self._indoor_dry_bulb_temperature
+
+    @property
+    def net_electricity_consumption(self) -> np.ndarray:
+        """Total electricity imported from the grid at each `self.episode_time_step` [kW]."""
+        return self._net_electricity_consumption
+
+    @observation_space.setter
+    def observation_space(self, space: spaces.Box):
+        self._observation_space = space
+
+    @action_space.setter
+    def action_space(self, space: spaces.Box):
+        self._action_space = space
+
+    @runner.setter
+    def runner(self, obj: EnergyPlusRunner):
+        assert self.runner is None, 'EnergyPlus runner already assigned.'
+        self._runner = obj
+
+    @observations_metadata.setter
+    def observations_metadata(self, metadata: Mapping[str, Any]):
+        self._observations_metadata = metadata
+
+    @periodic_observations_metadata.setter
+    def periodic_observations_metadata(self, metadata: Mapping[str, Optional[Iterable[Union[int, float]]]]):
+        if metadata is None:
+            metadata = {
+                'minute': range(1, 61),
+                'hour': range(1, 25), 
+                'month': range(1, 13), 
+                'day_of_week': range(1, 8), 
+                'day_of_month': range(1, 32), 
+                'day_of_year': range(1, 366)
+            }
+    
+        self._periodic_observations_metadata = {}
+        for k, v in metadata.items():
+            self._periodic_observations_metadata[k] = v if isinstance(v, range) else range(min(v), max(v))
+
+    @periodic_normalization.setter
+    def periodic_normalization(self, flag: bool):
+        self._periodic_normalization = flag
+
+    @active_observations.setter
+    def active_observations(self, obs_list: Iterable[str]):
+        assert len(obs_list) > 0, f'Provided empty list of observations.'
+        self._active_observations = obs_list
+        if hasattr(self, '_inactive_observations'):
+            assert len(set(self._active_observations).intersection(self._inactive_observations)) == 0, \
+                f'Found matching keys in both active and inactive observations: {self._active_observations.intersection(self._inactive_observations)}'
+
+    @inactive_observations.setter
+    def inactive_observations(self, obs_list: Iterable[str]):
+        self._inactive_observations = obs_list
+        if hasattr(self, '_active_observations'):
+            assert len(set(self._active_observations).intersection(self._inactive_observations)) == 0, \
+                f'Found matching keys in both active and inactive observations: {self._active_observations.intersection(self._inactive_observations)}'
+
+    @heat_pump.setter
+    def heat_pump(self, device: components.HeatPump):
+        assert isinstance(device, components.HeatPump), f"Invalid Heat Pump assignment. Found {type(device)}."
+
+        # Check for multi-source
+        if isinstance(device, components.MultiSourceHeatPump):
+            device.kasuda_params = self.runner.extract_kasuda_parameters()
+
+        self._heat_pump = device
+
+    @thermal_battery.setter
+    def thermal_battery(self, device: components.ThermalBattery):
+        assert device is None or isinstance(device, components.ThermalBattery), f"Invalid Thermal Battery assignment. Found {type(device)}."
+        self._thermal_battery = device
+
+    @pv_system.setter
+    def pv_system(self, sys: components.PVLibSystem):
+        assert sys is None or isinstance(sys, components.PVLibSystem), f"Invalid Photovoltaic System assignment. Found {type(sys)}."
+        self._pv_system = sys
+
+    @thermostat.setter
+    def thermostat(self, component: components.SimpleThermostat):
+        assert isinstance(component, components.SimpleThermostat), f"Invalid Thermostat assignment. Found {type(component)}."
+        self._thermostat = component
+
+    def reset(self, seed: Optional[int]=None, options: Optional[Mapping[str, Any]]=None):
+        gym.Env.reset(self)
+        Environment.reset(self)
+
+        # Check options
+        if options is None:
+            options = {}
+
+        # Update seed
+        if seed is not None:
+            self.seed = seed
+
+        # Stop the EnergyPlus simulation
+        if self.runner.simulation_started:
+            self.runner.stop()
+
+        # Reset devices and thermostat
+        self.heat_pump.reset()
+        self.thermostat.reset()
+        if self.pv_system is not None:
+            self.pv_system.reset()
+        if self.thermal_battery is not None:
+            self.thermal_battery.reset()
+
+        # Reset internal simulation variables
+        self._episode_rewards = np.zeros(self.episode_length, dtype=np.float32)
+        self._thermal_demand = np.zeros(self.episode_length, dtype=np.float32)
+        self._indoor_dry_bulb_temperature = np.zeros(self.episode_length, dtype=np.float32)
+        self._net_electricity_consumption = np.zeros(self.episode_length, dtype=np.float32)
+
+        # Start a new EnergyPlus simulation
+        self.runner.start()
+
+        self._latest_obs = self.observations(include_all=True, periodic_normalization=False, names=True)
+        return self.observations(raw_obs=self._latest_obs), {}
+
+    def step(self, action: np.ndarray):
+        """
+        Run the environment's dynamics at the current `time_step`:
+        1. apply `actions` to the controlled devices;
+        2. update the building's dynamics to update the internal temperature;
+        3. update internal variables to measure the effect of actions.
+
+        Parameters
+        ----------
+        :param actions: Actions to apply to the devices.
+        :type actions: Union[np.ndarray, List[float]]
+
+        Returns
+        ----------
+        :return: a tuple containing next state observations, reward, termination signal and an info dictionary.
+        :rtype: Tuple[np.ndarray, float, bool, bool, Mapping[str, Any]]
+        """ 
+        if isinstance (action, np.ndarray):
+            action = action.tolist()
+
+        # Apply action
+        self.apply_actions(actions=action)
+
+        sub_obs = []
+        for _ in range(self.runner.timesteps_per_hour // self.controls_per_hour):
+            # Send the generated thermal demand to EnergyPlus
+            demand = self._thermal_demand[self.episode_time_step] * self.controls_per_hour * 1000 # -> from kWh to W
+            self.runner.action_queue.put(demand if self.heat_pump.mode == 'heating' else -demand)
+            # Retrieve new state from EnergyPlus
+            sub_obs.append(self.observations(include_all=True, periodic_normalization=False, names=True))
+
+        # Take the last sub-hour simulation step observation
+        self._latest_obs = {k: sub_obs[-1][k] for k in sub_obs[0].keys()}
+
+        # Compute reward
+        reward = self.reward_fn.calculate(observations=self._latest_obs) / self.controls_per_hour
+        self._episode_rewards[self.episode_time_step] = reward
+
+        # Update internal variables
+        self._indoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['indoor_dry_bulb_temperature']
+        self._net_electricity_consumption[self.episode_time_step] = self.energy_from_heat_pump[self.episode_time_step]
+        if self._pv_system is not None:
+           self._net_electricity_consumption[self.episode_time_step] = max(
+               0.0,
+               self._net_electricity_consumption[self.episode_time_step] - self.pv_system.get_solar_generation(
+                    hour=self._latest_obs['hour'],
+                    dom=self._latest_obs['day_of_month'],
+                    month=self._latest_obs['month'],
+                    year=self._latest_obs['year'],
+                    dni=self._latest_obs['direct_normal_irradiance'],
+                    dhi=self._latest_obs['diffuse_horizontal_irradiance'],
+                    ghi=self._latest_obs['global_horizontal_irradiance'],
+                    outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
+                    wind_speed=self._latest_obs['wind_speed'],
+                    latitude=self.runner.latitude,
+                    longitude=self.runner.longitude
+                )
+            )
+
+        # Advance to the next timestep
+        self._next_time_step()
+
+        return self.observations(raw_obs=self._latest_obs), reward, self.terminated, self.truncated, self.info
+
+    def close(self):
+        if self.runner is not None:
+            self.runner.stop()
+
+    def observations(
+            self,
+            raw_obs: Mapping[str, float]=None, 
+            include_all: bool=False,
+            normalize: bool=False,
+            periodic_normalization: Optional[bool]=None,
+            names: bool=False
+        ) -> Union[np.ndarray, Mapping[str, int|float]]:
+        """
+        Return observations.
+
+        Parameters
+        ----------
+        :param raw_obs: Raw named observations to process (if `None`, retrieve from the synchronization queue).
+        :type raw_obs: Mapping[str, float]
+        :param include_all: Whether to include all observations in `self.observation_names`.
+        :type include_all: bool
+        :param normalize: Whether to normalize observations in [0,1] with min-max.
+        :type normalize: bool
+        :param periodic_normalization: Whether to normalize periodic temporal variables.
+        :type periodic_normalization: bool
+        :param names: Whether to return a dictionary with observation names.
+        :type names: bool
+
+        Returns
+        ----------
+        :return: the current observation vector.
+        :rtype: Union[np.ndarray, Mapping[str, int|float]]
+        """
+        observations = {}
+        if periodic_normalization is None:
+            periodic_normalization = self.periodic_normalization
+
+        # Retrieve raw observations from the synchronization queue
+        if raw_obs is None:
+            raw_obs = self.runner.obs_queue.get()
+            assert raw_obs is not None, "None observations in the synchronization queue."
+
+            # Update raw observations component variables
+            past_t = max(0, self.episode_time_step-1)
+            raw_obs.update({
+                'indoor_dry_bulb_temperature_setpoint': self.thermostat.indoor_dry_bulb_temperature_setpoint,
+                'comfort_band': self.thermostat.comfort_band,
+                'energy_from_battery': self.energy_from_battery[past_t],
+                'thermal_battery_soc': self.thermal_battery_soc[past_t],
+                'underground_temperature': (
+                    self.heat_pump.kasuda_underground_temperature(doy=raw_obs['day_of_year'], update=True)
+                    if isinstance(self.heat_pump, components.MultiSourceHeatPump) else 0.0
+                ),
+                'energy_from_heat_pump': self.energy_from_heat_pump[past_t],
+                'thermal_demand': self._thermal_demand[past_t],
+                'net_electricity_consumption': self._net_electricity_consumption[past_t]
+            })
+
+        # Periodic normalization
+        if periodic_normalization:
+            pn = PeriodicNormalization(x_max=0)
+            periodic_observations = self.periodic_observations_metadata
+            for k, v in raw_obs.items():
+                if include_all or k in self._active_observations: # <- Filter active observations
+                    if k in periodic_observations:
+                        pn.x_max = max(periodic_observations[k])
+                        sin_x, cos_x = (pn * v).astype(dtype=np.float32)
+                        observations[f'{k}_sin'] = sin_x
+                        observations[f'{k}_cos'] = cos_x
+                    else:
+                        observations[k] = v
+        else:
+            # Filter active observations
+            observations = dict(**raw_obs) if include_all else {k: v for k, v in raw_obs.items() if k in self._active_observations}
+
+        # MinMax normalization within [0,1]
+        if normalize:
+            nm = Normalize(0.0, 1.0)
+            for k,v in observations.items():
+                nm.x_min = self._observation_low_limit[k]
+                nm.x_max = self._observation_high_limit[k]
+                observations[k] = nm * v
+
+        # Return dictionary with observation names
+        if names:
+            return observations
+        
+        return np.array(list(observations.values()), dtype=np.float32)
+
+
+    def estimate_observation_space(self, normalize: bool=False, periodic_normalization: Optional[bool]=None) -> spaces.Box:
+        """
+        Estimate observation space limits for each variable from simulation data.
+
+        Parameters
+        ----------
+        :param periodic_normalization: whether to normalize periodic temporal variables
+        :type periodic_normalization: bool
+
+        Returns
+        ----------
+        :return: the estimated observation space limits
+        :rtype: Tuple[Mapping[str, float], Mapping[str, float]]
+        """
+        if periodic_normalization is None:
+            periodic_normalization = self.periodic_normalization
+
+        # Get observations space limits
+        self._observation_low_limit, self._observation_high_limit = self.estimate_observation_space_limits(periodic_normalization=periodic_normalization)
+        if normalize:
+            low = [0.0] * len(self._observation_low_limit)
+            high = [1.0] * len(self._observation_high_limit)
+        else:
+            low, high = list(self._observation_low_limit.values()), list(self._observation_high_limit.values())
+
+        return spaces.Box(low=np.array(low, dtype=np.float32), high=np.array(high, dtype=np.float32), dtype=np.float32)
+
+    def estimate_action_space(self) -> spaces.Box:
+        """
+        Estimate action space from devices' specifications.
+
+        Returns
+        ----------
+        :return: the estimated action space
+        :rtype: gym.spaces.Box
+        """
+        hp_min = -1.0 if isinstance(self.heat_pump, components.MultiSourceHeatPump) else 0.0
+        if self.thermal_battery is None:
+            return spaces.Box(low=hp_min, high=1.0, dtype=np.float32)
+        
+        return spaces.Box(low=np.array([hp_min, -1.0], dtype=np.float32), high=np.array([1.0, 1.0], dtype=np.float32), dtype=np.float32)
+
+    def estimate_observation_space_limits(self, periodic_normalization: Optional[bool]=None) -> Tuple[Mapping[str, float], Mapping[str, float]]:
+        """
+        Estimate observation space limits for each variable from simulation data.
+
+        Parameters
+        ----------
+        :param periodic_normalization: whether to normalize periodic temporal variables
+        :type periodic_normalization: bool
+
+        Returns
+        ----------
+        :return: the estimated observation space limits
+        :rtype: Tuple[Mapping[str, float], Mapping[str, float]]
+        """
+        if periodic_normalization is None:
+            periodic_normalization = self.periodic_normalization
+
+        # Run an EP simulation for computing space limits
+        self.runner.start()
+        while not self.terminated:
+            self.runner.obs_queue.get()
+            self.runner.action_queue.put(0.0)
+        self.runner.stop()
+
+        low, high = {}, {}
+        for key in self._active_observations:
+
+            # Periodic observation
+            if key in self._periodic_observations_metadata.keys():
+                period = self._periodic_observations_metadata[key]
+                if periodic_normalization:
+                    pn = PeriodicNormalization(max(period))
+                    x_sin, x_cos = pn * np.array(period, dtype=np.float32)
+                    low[f'{key}_sin'], high[f'{key}_sin'] = x_sin.min(), x_sin.max()
+                    low[f'{key}_cos'], high[f'{key}_cos'] = x_cos.min(), x_cos.max()
+                else:
+                    low[key] = min(period)
+                    high[key] = max(period)
+
+            # Non-periodic observation
+            elif key in self._observations_metadata.keys():
+                min_, max_ = self._observations_metadata[key]
+                assert not ((min_ is None) ^ (max_ is None)), f"Half-defined normalization metadata for {key}: ({min_, max_})."
+
+                # Default boundaries
+                if min_ == max_ == None:
+                    if key == 'indoor_dry_bulb_temperature':
+                        low[key] = self.runner.indoor_dry_bulb_temperature.min()
+                        high[key] = self.runner.indoor_dry_bulb_temperature.max()
+                    
+                    elif key == 'indoor_relative_humidity':
+                        low[key] = self.runner.indoor_relative_humidity.min()
+                        high[key] = self.runner.indoor_relative_humidity.max()
+
+                    elif key == 'outdoor_dry_bulb_temperature':
+                        low[key] = self.runner.outdoor_dry_bulb_temperature.min()
+                        high[key] = self.runner.outdoor_dry_bulb_temperature.max()
+
+                    elif key == 'outdoor_relative_humidity':
+                        low[key] = self.runner.outdoor_relative_humidity.min()
+                        high[key] = self.runner.outdoor_relative_humidity.max()
+
+                    elif key == 'wind_speed':
+                        low[key] = self.runner.wind_speed.min()
+                        high[key] = self.runner.wind_speed.max()
+
+                    elif key == 'direct_normal_irradiance':
+                        low[key] = self.runner.dni.min()
+                        high[key] = self.runner.dni.max()
+
+                    elif key == 'diffuse_horizontal_irradiance':
+                        low[key] = self.runner.dhi.min()
+                        high[key] = self.runner.dhi.max()
+
+                    elif key == 'global_horizontal_irradiance':
+                        low[key] = self.runner.ghi.min()
+                        high[key] = self.runner.ghi.max()
+
+                    elif key == 'thermal_demand':
+                        min_temp = self.runner.outdoor_dry_bulb_temperature.min()
+                        max_temp = self.runner.outdoor_dry_bulb_temperature.max()
+                        temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
+                        cop_range = self.heat_pump.get_cop(outdoor_dry_bulb_temperature=temp_range)
+                        low[key] = self.heat_pump.nominal_power*np.min(cop_range).item()
+                        high[key] = self.heat_pump.nominal_power*np.max(cop_range).item()
+
+                    elif key == 'underground_temperature':
+                        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+                            temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
+                            low[key] = temps.min()
+                            high[key] = temps.max()
+                        else:
+                            low[key] = 0.0
+                            high[key] = 1e-6
+
+                    elif key == 'energy_from_heat_pump':
+                        low[key] = 0.0
+                        high[key] = self.heat_pump.nominal_power
+
+                    elif key == 'energy_from_battery':
+                        assert self.thermal_battery is not None, "`energy_from_battery` is active, but no battery device has been defined."
+                        low[key] = -self.thermal_battery.capacity
+                        high[key] = self.thermal_battery.capacity
+
+                    elif key == 'thermal_battery_soc':
+                        assert self.thermal_battery is not None, "`thermal_battery_soc` is active, but no battery device has been defined."
+                        low[key] = 0.0
+                        high[key] = 1.0
+
+                    elif key == 'indoor_dry_bulb_temperature_setpoint':
+                        low[key] = self.thermostat.schedule.min().item()
+                        high[key] = self.thermostat.schedule.max().item()
+
+                    elif key == 'comfort_band':
+                        low[key] = 0.0
+                        high[key] = self.thermostat.comfort_band
+
+                    elif key == 'net_electricity_consumption':
+                        low[key] = 0.0
+                        high[key] = self.heat_pump.nominal_power
+
+                # Provided boundaries
+                else:
+                    low[key], high[key] = min_, max_                    
+
+            else:
+                raise RuntimeError(f"Unknown observation `{key}`.")
+
+        return low, high
+
+    def apply_actions(self, actions: List[float]):
+        """
+        Apply actions to the environment and simulate their impact by:
+        - updating cooling/heating demand for the next time step;
+        - charging/discharging the thermal battery.
+    
+        The order of execution depends on the polarity of the thermal battery action:
+        - when discarching, `thermal_battery` is executed first;
+        - when charging, `heat_pump` is executed first.
+    
+        This ensures that the discharged energy from the thermal battery is considered when allocating
+        electricity for the heat pump to meet the LivingLab demand.
+    
+        Parameters
+        ----------
+        :param actions: List of actions to apply.
+        :type actions: List[float]
+        """
+        if self.thermal_battery is not None:
+            heat_pump_action, thermal_battery_action = actions
+        else:
+            heat_pump_action= actions[0]
+            thermal_battery_action = None
+
+        # Change heat pump active source
+        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+            self.heat_pump.active_source = 'air' if heat_pump_action >= 0.0 else 'water'
+
+        # Default action priority
+        action_dict: Mapping[str, Tuple[Callable, Any]] = {
+            'cooling_demand': (self.update_thermal_demand, (heat_pump_action,)),
+            'heat_pump': (self.update_energy_from_heat_pump, ())
+        }
+        if thermal_battery_action is not None:
+            action_dict.update({
+                'thermal_battery': (self.update_thermal_battery, (thermal_battery_action,))
+            })
+        priority_list = list(action_dict.keys())
+    
+        # Check priority of `thermal_battery_action`
+        if thermal_battery_action is not None and thermal_battery_action < 0.0:
+            heat_pump_idx = priority_list.index('heat_pump')
+            thermal_battery_idx = priority_list.index('thermal_battery')
+            priority_list[heat_pump_idx] = 'thermal_battery'
+            priority_list[thermal_battery_idx] = 'heat_pump'
+    
+        # Apply actions according to the priority
+        for key in priority_list:
+            func, args = action_dict[key]
+            func(*args)            
+
+    def update_thermal_demand(self, heat_pump_action: float):
+        """
+        Update the space cooling demand for both the current `time_step`.
+
+        Parameters
+        ----------
+        :param heat_pump_action: fraction of the Heat Pump `nominal_power` made available for space cooling.
+        :type heat_pump_action: float
+        """
+        # Calculate cooling demand according to the heat pump action
+        output_power = abs(heat_pump_action) * self.heat_pump.nominal_power * self.wh_conversion_ratio
+        self._thermal_demand[self.episode_time_step] = self.heat_pump.get_max_output_power(
+            doy=self._latest_obs['day_of_year'],
+            outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
+            max_electric_power=output_power
+        )
+
+    def update_energy_from_heat_pump(self):
+        """
+        Update Heat Pump electricity consumption given the current `time_step` cooling demand.
+        """
+        # Retreive current observations
+        demand = self._thermal_demand[self.episode_time_step]
+        temperature = self._latest_obs['outdoor_dry_bulb_temperature']
+        doy=self._latest_obs['day_of_year']
+        thermal_battery_output = abs(min(self.energy_from_battery[self.episode_time_step], 0.0))
+
+        # Maximum possible heat pump output
+        max_hp_output = self.heat_pump.get_max_output_power(
+            doy=doy,
+            outdoor_dry_bulb_temperature=temperature, 
+            max_electric_power=None
+        )        
+        assert demand <= max_hp_output, f'[STEP:{self.episode_time_step}] Thermal demand exceeds Heat Pump maximum output ' + \
+            f'(demand={demand} > max_output={max_hp_output})'
+
+        # Actual Heat Pump output and consumption
+        heat_pump_output = min(demand - thermal_battery_output, max_hp_output)
+        electricity_consumption = self.heat_pump.get_input_power(output_power=heat_pump_output, doy=doy, outdoor_dry_bulb_temperature=temperature)
+        assert electricity_consumption >= 0.0 or abs(electricity_consumption) < 1e-4, f'[STEP: {self.episode_time_step}] Negative electricity consumption for cooling demand. Found {electricity_consumption}'
+
+        # Update
+        self.heat_pump.update_electricity_consumption(electricity_consumption)
+
+    def update_thermal_battery(self, thermal_battery_action: float):
+        """
+        Charge/Discharge the Thermal Battery for the current `time_step`.
+
+        Parameters
+        ----------
+        :param thermal_battery_action: fraction of the Thermal Battery `capacity` to charge\discharge.
+        :type thermal_battery_action: float
+        """
+        energy = thermal_battery_action * self.thermal_battery.capacity
+        temperature = self._latest_obs['outdoor_dry_bulb_temperature']
+        doy=self._latest_obs['day_of_year']
+
+        # Charge the Thermal Battery via the Heat Pump
+        if energy > 0.0:
+            max_hp_output = self.heat_pump.get_max_output_power(doy=doy, outdoor_dry_bulb_temperature=temperature, max_electric_power=None)
+            energy = min(energy, max_hp_output)
+
+        # Supply the cooling demand via the Thermal Battery first
+        else:
+            demand = self._thermal_demand[self.episode_time_step]
+            energy = max(energy, -demand)
+
+        # Update the battery status
+        self.thermal_battery.charge(energy*self.wh_conversion_ratio)
+
+        # Compute the required electricity to charge the battery
+        charged_energy = max(self.energy_from_battery[self.episode_time_step], 0.0)
+        electricity_consumption = self.heat_pump.get_input_power(output_power=charged_energy, doy=doy, outdoor_dry_bulb_temperature=temperature)
+        self.heat_pump.update_electricity_consumption(electricity_consumption)
+
+    def get_kpis(self) -> Dict[str, float]:
+        """
+        Get the Key Performance Indicator values at a given `time_step`
+        (using the running `Environment.episode_time_step` if `None` is given).
+
+        Parameters
+        ----------
+        :param time_step: Maximum time step to retreive values for KPIs calculation.
+        :type time_step: Optional[int]
+
+        Returns
+        ----------
+        :return: a dictionary `{kpi: value}`
+        :rtype: Dict[str, float]
+        """
+        kpis = {}
+
+        discomfort, min_temperature_delta, max_temperature_delta, avg_temperature_delta, avg_hot_temperature_delta, avg_cold_temperature_delta = KPIFunctions.discomfort(
+            indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[:self.episode_time_step+1],
+            indoor_dry_bulb_setpoint=self.thermostat.schedule[:self.episode_time_step+1],
+            comfort_band=self.thermostat.comfort_band
+        )
+        kpis['discomfort'] = discomfort[-1]
+        kpis['min_indoor_dry_bulb_temperature_delta'] = min_temperature_delta[-1]
+        kpis['max_indoor_dry_bulb_temperature_delta'] = max_temperature_delta[-1]
+        kpis['avg_indoor_dry_bulb_temperature_delta'] = avg_temperature_delta[-1]
+        kpis['avg_indoor_hot_dry_bulb_temperature_delta'] = avg_hot_temperature_delta[-1]
+        kpis['avg_indoor_cold_dry_bulb_temperature_delta'] = avg_cold_temperature_delta[-1]
+
+        # Reshape energy quantities to match an hourly format
+        hourly_electricity_consumption = UtilsFunctions.hourly_freq_array(arr=self.net_electricity_consumption[:self.episode_time_step+1], freq=self._controls_per_hour)
+        hourly_energy_from_hp = UtilsFunctions.hourly_freq_array(arr=self.energy_from_heat_pump[:self.episode_time_step+1], freq=self._controls_per_hour)
+        hourly_thermal_demand = UtilsFunctions.hourly_freq_array(arr=self._thermal_demand[:self.episode_time_step+1], freq=self._controls_per_hour)
+        hourly_energy_from_battery = UtilsFunctions.hourly_freq_array(arr=self.energy_from_battery[:self.episode_time_step+1], freq=self._controls_per_hour)
+
+        # Ramping
+        ramping = KPIFunctions.ramping(net_electricity_consumption=hourly_electricity_consumption)
+        kpis['ramping'] = ramping[-1]
+
+        # Global and Daily peak
+        daily_peak = KPIFunctions.peak(net_electricity_consumption=hourly_electricity_consumption, window=24)
+        global_peak = KPIFunctions.peak(net_electricity_consumption=hourly_electricity_consumption, window=self.episode_length)
+        kpis['avg_daily_peak'] = daily_peak[-1]
+        kpis['avg_global_peak'] = global_peak[-1]
+
+        # Net electricity consumption
+        tot_electricity_consumption, avg_hourly_electricity_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_electricity_consumption)
+        _, avg_daily_electricity_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_electricity_consumption, window=24)
+        kpis['tot_electricity_consumption'] = tot_electricity_consumption
+        kpis['avg_hourly_electricity_consumption'] = avg_hourly_electricity_consumption
+        kpis['avg_daily_electricity_consumption'] = avg_daily_electricity_consumption
+
+        # Heat Pump electricity consumption
+        tot_hp_consumption, avg_hourly_hp_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_hp)
+        _, avg_daily_hp_consumption = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_hp, window=24)
+        kpis['tot_hp_consumption'] = tot_hp_consumption
+        kpis['avg_hourly_hp_consumption'] = avg_hourly_hp_consumption
+        kpis['avg_daily_hp_consumption'] = avg_daily_hp_consumption
+
+        # Generated thermal demand
+        tot_thermal_demand, avg_hourly_thermal_demand = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_thermal_demand)
+        _, avg_daily_thermal_demand = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_thermal_demand, window=24)
+        kpis['tot_thermal_load'] = tot_thermal_demand
+        kpis['avg_hourly_thermal_load'] = avg_hourly_thermal_demand
+        kpis['avg_daily_thermal_load'] = avg_daily_thermal_demand
+
+        # Battery consumption/generation
+        tot_energy_from_battery, avg_hourly_energy_from_battery = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_battery)
+        _, avg_daily_energy_from_battery = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_energy_from_battery, window=24)
+        kpis['tot_energy_from_battery'] = tot_energy_from_battery
+        kpis['avg_hourly_energy_from_battery'] = avg_hourly_energy_from_battery
+        kpis['avg_daily_energy_from_battery'] = avg_daily_energy_from_battery
+
+        return kpis
+
+    def _load_component(self, cfgs: Optional[Mapping[str, Any]]):
+        # Return None (valid only for `ThermalBattery` and `PVLibSystem`)
+        if cfgs is None:
+            return None
+
+        # Get device class
+        cls = getattr(components, cfgs['class'], None)
+        assert cls is not None, f"Unknown component class {cls.__name__}. Must be in {components.__all__}."
+
+        # Instantiate the component
+        attrs = cfgs['attributes']
+        component = cls(**attrs, seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
+
+        return component
+
+    def _next_time_step(self):
+        # Advance all components
+        self.heat_pump.step()
+        self.thermostat.step()
+        if self.thermal_battery is not None:
+            self.thermal_battery.step()
+
+        # Increase `self.episode_time_step`
+        Environment.step(self)

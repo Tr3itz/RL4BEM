@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "livinglab-benchmark"
+version = "0.1.0"
+description = "LivingLab Reinforcement Learning Benchmark Environment"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "ISLa Lab" }]
+dependencies = [
+    "gymnasium>=0.28.1",
+    "numpy>=1.21.0",
+    "pandas",
+    "eppy",
+    "pvlib",
+    "wandb",
+    "tabulate",
+    "ipywidgets",
+    "stable-baselines3==2.0.0"
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["livinglab*"]
+
+[tool.setuptools.package-data]
+livinglab = ["*"]
