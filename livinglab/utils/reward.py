@@ -138,3 +138,108 @@ class ComfortRewardFunction(RewardFunction):
             reward = 0.0
 
         return -reward
+
+
+class WeatherComfortRewardFunction(ComfortRewardFunction):
+    """
+    Thermal comfort reward function.
+
+    The reward is defined as the absoulte difference between the measured indoor dry-bulb temperature and the setpoint.
+
+    This difference is raised to some `exponent` if exceeding a given `comfort_band`.
+
+    Parameters
+    ----------
+    :param env_metadata: Static information about the environment.
+    :type env_metadata: Mapping[str, Any]
+    :param lower_exponent: Exponent to raise the temperature difference to if exceeding `comfort_band`, thus under-achieving the comfort task.
+    :type lower_exponent: Optional[float]
+    :param higher_exponent: Exponent to raise the temperature difference to if exceeding `-comfort_band`, thus over-achieving the comfort task.
+    :type higher_exponent: Optional[float]
+    """
+    def __init__(
+            self, 
+            env_metadata: Optional[Mapping[str, Any]]=None, 
+            lower_exponent: Optional[float]=None,
+            higher_exponent: Optional[float]=None
+        ):
+        super().__init__(env_metadata=env_metadata, lower_exponent=lower_exponent, higher_exponent=higher_exponent)
+
+    def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
+        # Retrieve required observations
+        hp_mode = self.env_metadata['heat_pump']['mode']
+        indoor_dry_bulb_temperature = observations['indoor_dry_bulb_temperature']
+        indoor_dry_bulb_temperature_set_point = observations['indoor_dry_bulb_temperature_setpoint']
+        outdoor_dry_bulb_temperature = observations['outdoor_dry_bulb_temperature']
+        comfort_band = observations['comfort_band']
+
+        # Compute outdoor to indoor temperature delta
+        out_to_in = outdoor_dry_bulb_temperature - indoor_dry_bulb_temperature
+
+        # Compute temperature delta
+        if hp_mode == 'cooling':
+            temp_delta = indoor_dry_bulb_temperature - indoor_dry_bulb_temperature_set_point
+        else:
+            temp_delta = indoor_dry_bulb_temperature_set_point - indoor_dry_bulb_temperature
+
+        # Compute reward
+        if temp_delta > 0.0:
+            reward = temp_delta**self._lower_exponent if temp_delta > comfort_band else temp_delta
+        elif temp_delta < -comfort_band:
+            reward = abs(temp_delta)**self._higher_exponent
+        else:
+            reward = 0.0
+
+        return -reward
+
+
+class NetElectricityConsumptionAndComfortRewardFunction(RewardFunction):
+    """
+    Addition of `NetElectricityConsumptionRewardFunction` and `ComfortRewardFunction`.
+
+    Parameters
+    ----------
+    :param env_metadata: Static information about the environment.
+    :type env_metadata: Mapping[str, Any]
+    :param env_metadata: Static information about the environment.
+    :type env_metadata: Mapping[str, Any]
+    :param exponent: Exponent to raise the temperature difference to if exceeding `comfort_band`.
+    :type exponent: Optional[float] 
+    :param coefficients: Coefficents for `NetElectricityConsumption` and `ComfortReward` values respectively.
+    :type coefficients: Tuple[float], default (1.0, 1.0)
+    """
+    
+    def __init__(self, env_metadata: Mapping[str, Any], lower_exponent: Optional[float]=None, higher_exponent: Optional[float]=None, coefficients: Optional[Tuple[float]]=None):
+        self.__functions: List[RewardFunction] = [
+            NetElectricityConsumptionFunction(env_metadata=env_metadata),
+            ComfortRewardFunction(env_metadata=env_metadata, lower_exponent=lower_exponent, higher_exponent=higher_exponent)
+        ]
+        super().__init__(env_metadata)
+        self.coefficients = coefficients
+
+    @property
+    def coefficients(self) -> Tuple:
+        return self._coefficients
+    
+    @RewardFunction.env_metadata.setter
+    def env_metadata(self, env_metadata: Mapping[str, Any]) -> Mapping[str, Any]:
+        RewardFunction.env_metadata.fset(self, env_metadata)
+
+        for f in self.__functions:
+            f.env_metadata = self.env_metadata
+    
+    @coefficients.setter
+    def coefficients(self, coefficients: Tuple):
+        coefficients = [1.0]*len(self.__functions) if coefficients is None else coefficients
+        assert len(coefficients) == len(self.__functions), f'{type(self).__name__} needs {len(self.__functions)} coefficients.' 
+        self._coefficients = coefficients
+
+    def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
+        # Compute each reward 
+        reward = np.array([f.calculate(observations) for f in self.__functions], dtype=np.float32)
+        
+        # Scale rewards by coefficients and sum
+        reward = reward*self.coefficients
+        reward = reward.sum(dtype=np.float32).item()
+
+        return reward
