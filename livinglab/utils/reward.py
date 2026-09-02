@@ -140,13 +140,16 @@ class ComfortRewardFunction(RewardFunction):
         return -reward
 
 
-class WeatherComfortRewardFunction(ComfortRewardFunction):
+class DynamicsAwareComfortRewardFunction(ComfortRewardFunction):
     """
-    Thermal comfort reward function.
+    Thermal comfort reward function aware of thermal dynamics.
 
-    The reward is defined as the absoulte difference between the measured indoor dry-bulb temperature and the setpoint.
+    This reward funciton specializes `ComfortRewardFunction` by penalizing the usage of the heat pump and/or the battery 
+    for space heating/cooling when it is not required:
+    * in case of a lower outdoor temperature than the indoor temperature when cooling
+    * in case of a higher outdoor temperature than the indoor temperature when heating
 
-    This difference is raised to some `exponent` if exceeding a given `comfort_band`.
+    This should prevent the agent to incur in overheating/overcooling.
 
     Parameters
     ----------
@@ -168,27 +171,31 @@ class WeatherComfortRewardFunction(ComfortRewardFunction):
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
         # Retrieve required observations
         hp_mode = self.env_metadata['heat_pump']['mode']
+        thermal_demand = observations['thermal_demand']
         indoor_dry_bulb_temperature = observations['indoor_dry_bulb_temperature']
         indoor_dry_bulb_temperature_set_point = observations['indoor_dry_bulb_temperature_setpoint']
         outdoor_dry_bulb_temperature = observations['outdoor_dry_bulb_temperature']
-        comfort_band = observations['comfort_band']
+        comfort_band = observations['comfort_band']        
 
-        # Compute outdoor to indoor temperature delta
-        out_to_in = outdoor_dry_bulb_temperature - indoor_dry_bulb_temperature
-
-        # Compute temperature delta
+        # Compute temperature deltas
         if hp_mode == 'cooling':
             temp_delta = indoor_dry_bulb_temperature - indoor_dry_bulb_temperature_set_point
+            in_to_out = indoor_dry_bulb_temperature - outdoor_dry_bulb_temperature 
         else:
             temp_delta = indoor_dry_bulb_temperature_set_point - indoor_dry_bulb_temperature
+            in_to_out = outdoor_dry_bulb_temperature - indoor_dry_bulb_temperature
 
         # Compute reward
         if temp_delta > 0.0:
             reward = temp_delta**self._lower_exponent if temp_delta > comfort_band else temp_delta
         elif temp_delta < -comfort_band:
-            reward = abs(temp_delta)**self._higher_exponent
+            base = abs(temp_delta) + thermal_demand if in_to_out > 0 else abs(temp_delta)
+            reward = base**self._higher_exponent
         else:
-            reward = 0.0
+            if in_to_out > 0:
+                reward = temp_delta + thermal_demand
+            else:
+                reward = 0.0
 
         return -reward
 
