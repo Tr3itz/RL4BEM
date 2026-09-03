@@ -105,12 +105,14 @@ def parse_arguments():
 
     # LivingLab configs
     parser.add_argument('--exp_name', type=str, nargs='?', help="Name of the experiment")
-    parser.add_argument('--config_path', type=str, default='../config/no_battery/default_heating.json', help="Path to JSON configuration file")
+    parser.add_argument('--config_path', type=str, default='../config/no_battery/heating_15min_step.json', help="Path to JSON configuration file")
 
     # RL configs
     parser.add_argument('--algo', type=str, required=True, help="RL Algorithm")
     parser.add_argument('--seed', type=int, default=1, help="Experiment seed")
     parser.add_argument('--episodes', type=int, default=1000, help="Training episodes")
+    parser.add_argument('--render', action='store_true', help="Render the environment")
+    parser.add_argument('--render_freq', type=int, help="Render frequency")
 
     # Wandb logging
     parser.add_argument('--wandb', action='store_true', help="Wandb logging flag")
@@ -124,15 +126,18 @@ def parse_arguments():
 def main(args):
     # 1. Create the experiment dir
     exp_name = args.exp_name if args.exp_name is not None else f"{args.algo}_{datetime.now().strftime('%d-%m-%y_%H:%M:%S')}"
-    exp_dir = f'./models/{exp_name}'
+    exp_dir = os.path.join('./models', exp_name, f'seed{args.seed}')
+    print(exp_dir)
     os.makedirs(exp_dir, exist_ok=True)
     
     # 2. Initialize and wrap the environment for observation/action normalziation
     env_cfgs = LivingLabEnv.from_json(config=args.config_path, update={'seed': args.seed}, init=False)
-    with open(os.path.join(exp_dir, f'env_cfgs_seed{args.seed}.json'), 'w') as f:
-        json.dump(env_cfgs, f)
+    with open(os.path.join(exp_dir, f'env_cfgs.json'), 'w') as f:
+        json.dump(env_cfgs, f, indent=4)
     env = LivingLabEnv(**env_cfgs)
-    env = NormalizedSpaceWrapper(env)
+    if args.render:
+        env.render_dir = os.path.join(exp_dir, 'render')
+        env.render_freq = args.render_freq
 
     # 3. Initialize the callback and optional wandb run
     callback = KPICallback(wandb=args.wandb)
@@ -147,6 +152,7 @@ def main(args):
     # 4. Initialize SB3 agent
     algo = getattr(sb3, args.algo, None)
     assert algo is not None, f"Unknown algorithm {args.algo}. Must be one of {sb3.__all__}."
+    env = NormalizedSpaceWrapper(env)
     if args.algo == 'PPO':
         agent = sb3.PPO(
             policy='MlpPolicy', 
