@@ -3,6 +3,7 @@ import json
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
+from matplotlib import pyplot as plt
 from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, Callable
 from typing_extensions import Self
 
@@ -80,6 +81,8 @@ class LivingLabEnv(gym.Env, Environment):
             observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
             periodic_observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
             periodic_normalization: bool=False,
+            render_dir: Optional[str]=None,
+            render_freq: int=1
         ):
         super().__init__(seed=seed, controls_per_hour=controls_per_hour)
 
@@ -123,6 +126,10 @@ class LivingLabEnv(gym.Env, Environment):
         assert reward_cls is not None, f"Unknown reward function {reward_cls}."
         reward_attrs = reward_fn.get('attributes', {})
         self.reward_fn: reward.RewardFunction = reward_cls(env_metadata=self.env_metadata, **reward_attrs)
+
+        # Render option
+        self.render_dir = render_dir
+        self.render_freq = render_freq
 
     @staticmethod
     def from_json(config: Union[str, Mapping[str, Any]], update: Optional[Mapping[str, Any]]=None, init: bool=True) -> Union[Self, Mapping[str, Any]]:
@@ -269,6 +276,21 @@ class LivingLabEnv(gym.Env, Environment):
         return self._observation_high_limit
 
     @property
+    def render_dir(self) -> Optional[str]:
+        """Path to the directory for saving rendering figures."""
+        return self._render_dir
+
+    @property
+    def render_freq(self) -> int:
+        """Rendering frequency as in number of timesteps between two rendering figures."""
+        return self._render_freq
+
+    @property
+    def render_step(self) -> bool:
+        """Flag to definde whether to render the environment at the current `self.episode_timestep`."""
+        return self._render_dir is not None and (self.episode_time_step % self._render_freq == 0 or self.terminated)
+
+    @property
     def heat_pump(self) -> components.HeatPump:
         """Heat Pump device for space conditioning."""
         return self._heat_pump
@@ -351,6 +373,11 @@ class LivingLabEnv(gym.Env, Environment):
         return self._indoor_dry_bulb_temperature
 
     @property
+    def outdoor_dry_bulb_temperature(self) -> np.ndarray:
+        """Episodic indoor dry-bulb temperature evoultion [°C]."""
+        return self._outdoor_dry_bulb_temperature
+
+    @property
     def net_electricity_consumption(self) -> np.ndarray:
         """Total electricity imported from the grid at each `self.episode_time_step` [kW]."""
         return self._net_electricity_consumption
@@ -407,6 +434,17 @@ class LivingLabEnv(gym.Env, Environment):
             assert len(set(self._active_observations).intersection(self._inactive_observations)) == 0, \
                 f'Found matching keys in both active and inactive observations: {self._active_observations.intersection(self._inactive_observations)}'
 
+    @render_dir.setter
+    def render_dir(self, path: Optional[float]):
+        if path is not None:
+            os.makedirs(path, exist_ok=True)
+        self._render_dir = path
+
+    @render_freq.setter
+    def render_freq(self, steps: int):
+        assert 0 < steps < self.episode_length, f'Invalid rendering frequency.'
+        self._render_freq = steps
+
     @heat_pump.setter
     def heat_pump(self, device: components.HeatPump):
         assert isinstance(device, components.HeatPump), f"Invalid Heat Pump assignment. Found {type(device)}."
@@ -460,6 +498,7 @@ class LivingLabEnv(gym.Env, Environment):
         self._episode_rewards = np.zeros(self.episode_length, dtype=np.float32)
         self._thermal_demand = np.zeros(self.episode_length, dtype=np.float32)
         self._indoor_dry_bulb_temperature = np.zeros(self.episode_length, dtype=np.float32)
+        self._outdoor_dry_bulb_temperature = np.zeros(self.episode_length, dtype=np.float32)
         self._net_electricity_consumption = np.zeros(self.episode_length, dtype=np.float32)
 
         # Start a new EnergyPlus simulation
@@ -508,6 +547,7 @@ class LivingLabEnv(gym.Env, Environment):
 
         # Update internal variables
         self._indoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['indoor_dry_bulb_temperature']
+        self._outdoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['outdoor_dry_bulb_temperature']
         self._net_electricity_consumption[self.episode_time_step] = self.energy_from_heat_pump[self.episode_time_step]
         if self._pv_system is not None:
            self._net_electricity_consumption[self.episode_time_step] = max(
@@ -530,7 +570,41 @@ class LivingLabEnv(gym.Env, Environment):
         # Advance to the next timestep
         self._next_time_step()
 
+        # Render the environment
+        if self.render_step:
+            self.render()
+
         return self.observations(raw_obs=self._latest_obs), reward, self.terminated, self.truncated, self.info
+
+    def render(self, train: bool=True):
+        # Create figure
+        fig = plt.figure(figsize=[20,10])
+
+        # Indoor state
+        ax = fig.add_subplot(2,1,1)
+        UtilsFunctions.render_indoor_state(
+            ax=ax, 
+            indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[:self.episode_time_step], 
+            indoor_temperature_setpoint=self.thermostat.schedule, 
+            comfort_band=np.array([self.thermostat.comfort_band]*self.episode_length, dtype=np.float32), 
+            outdoor_dry_bulb_temperature=self._outdoor_dry_bulb_temperature[:self.episode_time_step],
+            time_steps=self.episode_length
+        )
+        
+        # Thermal demand and Battery energy balance
+        bx = fig.add_subplot(2,1,2)
+        UtilsFunctions.render_device_control(
+            ax=bx,
+            thermal_demand=self._thermal_demand[:self.episode_time_step],
+            energy_from_battery=self.energy_from_battery[:self.thermal_battery],
+            time_steps=self.episode_length
+        )
+
+        # Save the figure
+        dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}') if train else self._render_dir
+        os.makedirs(dir, exist_ok=True)
+        fig.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
+        plt.close(fig=fig)
 
     def close(self):
         if self.runner is not None:
