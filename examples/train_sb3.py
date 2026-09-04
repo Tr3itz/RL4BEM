@@ -112,7 +112,8 @@ def parse_arguments():
     parser.add_argument('--seed', type=int, default=1, help="Experiment seed")
     parser.add_argument('--episodes', type=int, default=1000, help="Training episodes")
     parser.add_argument('--render', action='store_true', help="Render the environment")
-    parser.add_argument('--render_freq', type=int, help="Render frequency")
+    parser.add_argument('--render_ep_freq', type=int, help="Episode render frequency")
+    parser.add_argument('--render_step_freq', type=int, help="Step render frequency")
 
     # Wandb logging
     parser.add_argument('--wandb', action='store_true', help="Wandb logging flag")
@@ -137,7 +138,8 @@ def main(args):
     env = LivingLabEnv(**env_cfgs)
     if args.render:
         env.render_dir = os.path.join(exp_dir, 'render')
-        env.render_freq = args.render_freq
+        env.render_ep_freq = args.render_ep_freq
+        env.render_step_freq = args.render_step_freq
 
     # 3. Initialize the callback and optional wandb run
     callback = KPICallback(wandb=args.wandb)
@@ -158,6 +160,7 @@ def main(args):
             policy='MlpPolicy', 
             env=env,
             seed=args.seed,
+            n_steps=env.unwrapped.episode_length,
             batch_size=64,
             n_epochs=40,
             gamma=0.99,
