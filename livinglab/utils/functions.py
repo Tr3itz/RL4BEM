@@ -200,13 +200,13 @@ class UtilsFunctions:
             color='xkcd:soft blue',
             alpha=0.2
         )
-        ax.set_ylabel('Cooling Demand [kW]', fontsize=15)
+        ax.set_ylabel('Cooling Demand [kWh]', fontsize=15)
         ax.yaxis.label.set_color('xkcd:soft blue')
 
         # Energy from battery
         ax_twin = ax.twinx()
         ax_twin.bar(range(len(energy_from_battery)), energy_from_battery, color='xkcd:orange')
-        ax_twin.set_ylabel('Thermal Battery (Dis)Charge [kW]', fontsize=15)
+        ax_twin.set_ylabel('Thermal Battery (Dis)Charge [kWh]', fontsize=15)
         ax_twin.yaxis.label.set_color('xkcd:orange')
 
         # Aligning plots

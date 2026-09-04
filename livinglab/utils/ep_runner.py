@@ -99,6 +99,11 @@ class EnergyPlusRunner:
         return self._simulation_length
 
     @property
+    def simulation_steps(self) -> int:
+        """Total number of simulation steps EnergyPlus performs."""
+        return self._simulation_length*self.timesteps_per_hour + 1
+
+    @property
     def out_dir(self) -> str:
         """Directory to store output EnergyPlus simulation results."""
         return self._out_dir
@@ -110,7 +115,7 @@ class EnergyPlusRunner:
 
     @property
     def var_handles(self) -> Optional[Dict[str, int]]:
-        return self._var_handles
+        return getattr(self, '_var_handles', None)
 
     @property
     def actuator_handle(self) -> Optional[int]:
@@ -205,9 +210,10 @@ class EnergyPlusRunner:
         os.makedirs(self._out_dir, exist_ok=True)
 
     @var_handles.setter
-    def var_handles(self, handles: Dict[str, int]):
-        assert len(handles) > 0, "No output variables provided."
-        assert all(i >= 0 for i in handles.values()), f"No handles found for output variables: {[k for k, v in handles.items() if v < 0]}"
+    def var_handles(self, handles: Optional[Dict[str, int]]):
+        if handles is not None:
+            assert len(handles) > 0, "No output variables provided."
+            assert all(i >= 0 for i in handles.values()), f"No handles found for output variables: {[k for k, v in handles.items() if v < 0]}"
         self._var_handles = handles
 
     @actuator_handle.setter
@@ -217,17 +223,15 @@ class EnergyPlusRunner:
 
     @simulation_time_step.setter
     def simulation_time_step(self, ts: int):
-        assert 0 <= ts <= self.simulation_length*self.timesteps_per_hour, f"Invalid simulation time step {ts}. Must be in [0, {self.simulation_length*self.timesteps_per_hour}]."
+        assert 0 <= ts < self.simulation_steps, f"Invalid simulation time step {ts}. Must be in [0, {self.simulation_steps})."
         self._simulation_time_step = ts
 
     @simulation_started.setter
     def simulation_started(self, flag: bool):
-        assert self.simulation_started != flag, f"Invalid flag assignment: self._simulation_started={self.simulation_started} == flag={flag}."
         self._simulation_started = flag
 
     @simulation_ended.setter
     def simulation_ended(self, flag: bool):
-        assert self.simulation_ended != flag, f"Invalid flag assignment: self._simulation_ended={self.simulation_ended} == flag={flag}."
         self._simulation_ended = flag
 
     def start(self):
@@ -236,7 +240,7 @@ class EnergyPlusRunner:
         self.simulation_time_step = 0
 
         # Reset variable history
-        arr_len = self.simulation_length*self.timesteps_per_hour + 1
+        arr_len = self.simulation_steps
         self._indoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
         self._indoor_relative_humidity = np.zeros(arr_len, dtype=np.float32)
         self._outdoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
@@ -245,6 +249,10 @@ class EnergyPlusRunner:
         self._dni = np.zeros(arr_len, dtype=np.float32)
         self._dhi = np.zeros(arr_len, dtype=np.float32)
         self._ghi = np.zeros(arr_len, dtype=np.float32)
+
+        # Reset simulation flags
+        self._simulation_started = False
+        self._simulation_ended = False
 
         # Start EP background thread 
         self.ep_thread = threading.Thread(target=self._run_ep, daemon=True)
@@ -268,10 +276,6 @@ class EnergyPlusRunner:
         with self.action_queue.mutex:
             self.action_queue.queue.clear()
 
-        # Reset simulation variables
-        self.simulation_started = False
-        self.simulation_ended = False
-
     def get_variable_value(self, handle_key: str) -> float:
         """
         Get the value of an output variable at the current `EnergyPlusRunner.simulation_time_step`.
@@ -286,7 +290,7 @@ class EnergyPlusRunner:
         :return: the current value of the observation. 
         :rtype: float
         """
-        handle = self._var_handles.get(handle_key, None)
+        handle = self.var_handles.get(handle_key, None)
         assert handle is not None, f"Invalid variable name `{handle_key}`."
         return self.api.exchange.get_variable_value(self.state, handle)
 
@@ -472,6 +476,7 @@ class EnergyPlusRunner:
         )
 
         # Start EnergyPlus simulation
+        self._simulation_started = True
         args = [
             '-d', self._out_dir,
             '-w', self._weather_epw,
@@ -480,15 +485,14 @@ class EnergyPlusRunner:
         self.api.runtime.run_energyplus(self.state, args)
 
         # End of simulation
-        self.simulation_ended = True
+        self._simulation_ended = True
         final_obs = self._get_observations_data()
         self.obs_queue.put(final_obs)
 
     def _timestep_callback(self, state: Any):
         if not self.api.exchange.warmup_flag(state):
-            if not self.simulation_started:
+            if self.var_handles is None:
                 self._register_handles(state)
-                self.simulation_started = True
 
             # Query the current state of the building
             obs = self._get_observations_data(state)
