@@ -82,7 +82,8 @@ class LivingLabEnv(gym.Env, Environment):
             periodic_observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
             periodic_normalization: bool=False,
             render_dir: Optional[str]=None,
-            render_freq: int=1
+            render_ep_freq: int=1,
+            render_step_freq: int=1
         ):
         super().__init__(seed=seed, controls_per_hour=controls_per_hour)
 
@@ -98,7 +99,7 @@ class LivingLabEnv(gym.Env, Environment):
         assert self.runner.timesteps_per_hour % self.controls_per_hour == 0, \
             f"Number of controls per hour ({self.controls_per_hour}) is not a divider of EnergyPlus hourly " + \
             f"simulation steps ({self.runner.timesteps_per_hour})"
-        self.episode_length = self.runner.simulation_length * self.controls_per_hour
+        self.episode_length = self.runner.simulation_length*self.controls_per_hour
 
         # HVAC and devices
         self.heat_pump = self._load_component(cfgs=heat_pump_cfgs)
@@ -129,7 +130,8 @@ class LivingLabEnv(gym.Env, Environment):
 
         # Render option
         self.render_dir = render_dir
-        self.render_freq = render_freq
+        self.render_ep_freq = render_ep_freq
+        self.render_step_freq = render_step_freq
 
     @staticmethod
     def from_json(config: Union[str, Mapping[str, Any]], update: Optional[Mapping[str, Any]]=None, init: bool=True) -> Union[Self, Mapping[str, Any]]:
@@ -281,14 +283,23 @@ class LivingLabEnv(gym.Env, Environment):
         return self._render_dir
 
     @property
-    def render_freq(self) -> int:
+    def render_ep_freq(self) -> int:
+        """Episode rendering frequency."""
+        return self._render_ep_freq
+
+    @property
+    def render_step_freq(self) -> int:
         """Rendering frequency as in number of timesteps between two rendering figures."""
-        return self._render_freq
+        return self._render_step_freq
 
     @property
     def render_step(self) -> bool:
         """Flag to definde whether to render the environment at the current `self.episode_timestep`."""
-        return self._render_dir is not None and (self.episode_time_step % self._render_freq == 0 or self.terminated)
+        return (
+            self._render_dir is not None
+            and (self._episode_counter % self._render_ep_freq == self._render_ep_freq - 1) 
+            and (self.episode_time_step % self._render_step_freq == 0 or self.terminated)
+        )
 
     @property
     def heat_pump(self) -> components.HeatPump:
@@ -440,10 +451,14 @@ class LivingLabEnv(gym.Env, Environment):
             os.makedirs(path, exist_ok=True)
         self._render_dir = path
 
-    @render_freq.setter
-    def render_freq(self, steps: int):
+    @render_ep_freq.setter
+    def render_ep_freq(self, episodes: int):
+        self._render_ep_freq = episodes
+
+    @render_step_freq.setter
+    def render_step_freq(self, steps: int):
         assert 0 < steps < self.episode_length, f'Invalid rendering frequency.'
-        self._render_freq = steps
+        self._render_step_freq = steps
 
     @heat_pump.setter
     def heat_pump(self, device: components.HeatPump):
@@ -481,10 +496,6 @@ class LivingLabEnv(gym.Env, Environment):
         # Update seed
         if seed is not None:
             self.seed = seed
-
-        # Stop the EnergyPlus simulation
-        if self.runner.simulation_started:
-            self.runner.stop()
 
         # Reset devices and thermostat
         self.heat_pump.reset()
@@ -574,30 +585,41 @@ class LivingLabEnv(gym.Env, Environment):
         if self.render_step:
             self.render()
 
+        # Stop the EnergyPlus simulation
+        if self.terminated:
+            self.runner.stop()
+
         return self.observations(raw_obs=self._latest_obs), reward, self.terminated, self.truncated, self.info
 
     def render(self, train: bool=True):
         # Create figure
         fig = plt.figure(figsize=[20,10])
 
+        # Figure window
+        min_t = max(0, self.episode_time_step - self.render_step_freq//2)
+        max_t = min(self.episode_length, self.episode_time_step + self.render_step_freq//2)
+        min_t = min_t if max_t < self.episode_length else min_t - self.render_step_freq//2
+        max_t = max_t if min_t > 0 else max_t + self.render_step_freq//2 
+        window = max_t - min_t
+
         # Indoor state
         ax = fig.add_subplot(2,1,1)
         UtilsFunctions.render_indoor_state(
             ax=ax, 
-            indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[:self.episode_time_step], 
-            indoor_temperature_setpoint=self.thermostat.schedule, 
-            comfort_band=np.array([self.thermostat.comfort_band]*self.episode_length, dtype=np.float32), 
-            outdoor_dry_bulb_temperature=self._outdoor_dry_bulb_temperature[:self.episode_time_step],
-            time_steps=self.episode_length
+            indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
+            indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
+            comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
+            outdoor_dry_bulb_temperature=self._outdoor_dry_bulb_temperature[min_t:self.episode_time_step],
+            time_steps=window
         )
         
         # Thermal demand and Battery energy balance
         bx = fig.add_subplot(2,1,2)
         UtilsFunctions.render_device_control(
             ax=bx,
-            thermal_demand=self._thermal_demand[:self.episode_time_step],
-            energy_from_battery=self.energy_from_battery[:self.thermal_battery],
-            time_steps=self.episode_length
+            thermal_demand=self._thermal_demand[min_t:self.episode_time_step],
+            energy_from_battery=self.energy_from_battery[min_t:self.episode_time_step],
+            time_steps=window
         )
 
         # Save the figure
