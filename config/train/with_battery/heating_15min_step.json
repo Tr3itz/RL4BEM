@@ -5,7 +5,7 @@
         "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
         "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
     },
-    "controls_per_hour": 1,
+    "controls_per_hour": 4,
     "run_period": {
         "start":{
             "day": 1,
@@ -13,14 +13,14 @@
             "year": 2025
         },
         "end":{
-            "day": 31,
+            "day": 23,
             "month": 12,
             "year": 2025
         }
     },
     "observations_metadata": {
         "minute": {
-            "active": false,
+            "active": true,
             "periodic": true,
             "normalization_metadata":{
                 "min": 1,

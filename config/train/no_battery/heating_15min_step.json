@@ -13,7 +13,7 @@
             "year": 2025
         },
         "end":{
-            "day": 31,
+            "day": 23,
             "month": 12,
             "year": 2025
         }
@@ -106,7 +106,7 @@
             "active": true
         },
         "thermal_battery_soc": {
-            "active": true
+            "active": false
         },
         "underground_temperature": {
             "active": true
@@ -136,14 +136,6 @@
                 "cooling": 8.0,
                 "heating": 45.0
             }
-        }
-    },
-    "thermal_battery_cfgs": {
-        "class": "ThermalBattery",
-        "attributes": {
-            "capacity": 4.0,
-            "efficiency": 0.95,
-            "loss_coef": 1e-05
         }
     },
     "pv_sys_cfgs": {
