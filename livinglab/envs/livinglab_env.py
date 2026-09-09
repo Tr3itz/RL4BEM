@@ -512,6 +512,10 @@ class LivingLabEnv(gym.Env, Environment):
         self._outdoor_dry_bulb_temperature = np.zeros(self.episode_length, dtype=np.float32)
         self._net_electricity_consumption = np.zeros(self.episode_length, dtype=np.float32)
 
+        # Stop any lingering backround process
+        if self.runner is not None:
+            self.runner.stop()
+
         # Start a new EnergyPlus simulation
         self.runner.start()
 
