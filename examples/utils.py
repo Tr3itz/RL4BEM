@@ -109,7 +109,7 @@ class KPICallback(BaseCallback):
         return True
 
 
-class TrialEvalCallback(EvalCallback):
+class OptunaEvalCallback(EvalCallback):
     """
     EvalCallback specialized for Optuna + custom metrics:
       - Reports the evaluation reward to the Optuna trial after every
@@ -124,11 +124,11 @@ class TrialEvalCallback(EvalCallback):
     def __init__(
         self,
         eval_env,
-        trial: optuna.Trial,
         eval_freq: int,
         n_eval_episodes: int,
-        deterministic: bool = True,
-        verbose: int = 0,
+        trial: optuna.Trial=None,
+        deterministic: bool=True,
+        verbose: int=0,
     ):
         super().__init__(
             eval_env,
@@ -166,9 +166,11 @@ class TrialEvalCallback(EvalCallback):
 
             self.eval_idx += 1
             self.trial.report(self.last_mean_reward, self.eval_idx)
-            if self.trial.should_prune():
-                self.is_pruned = True
-                return False
+
+            if self.trial is not None:
+                if self.trial.should_prune():
+                    self.is_pruned = True
+                    return False
 
         # Update episode count for logging
         if self.locals['dones'][0]:
@@ -177,7 +179,7 @@ class TrialEvalCallback(EvalCallback):
         return continue_training
 
 
-def make_env(env_cfgs: Dict[str, Any]):
-    base_env = LivingLabEnv.from_json(config=env_cfgs)
+def make_env(env_cfgs: Dict[str, Any], update: Dict[str, Any]={}):
+    base_env = LivingLabEnv.from_json(config=env_cfgs, update=update)
     env = NormalizedSpaceWrapper(env=base_env)
     return Monitor(env)

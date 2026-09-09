@@ -46,7 +46,7 @@ def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
 
     # Add callbacks
     n_timesteps = metadata['episode_length']*args.n_train_episodes
-    eval_callback = utils.TrialEvalCallback(
+    eval_callback = utils.OptunaEvalCallback(
         eval_env,
         trial=trial,
         n_eval_episodes=args.n_eval_episodes,
