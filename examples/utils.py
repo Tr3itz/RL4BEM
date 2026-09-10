@@ -54,10 +54,11 @@ READABLE_KPIS = {
 
 
 class KPICallback(BaseCallback):
-    def __init__(self, verbose: int=0, window_len: int=100):
+    def __init__(self, verbose: int=0, wandb: bool=True, window_len: int=100):
         super().__init__(verbose)
 
         # Wandb logging
+        self.wandb = wandb
         self.log_fn = lambda x: sum(x)/len(x)
 
         # Episodic info
@@ -92,8 +93,9 @@ class KPICallback(BaseCallback):
                 self.kpis_h[k].append(v)                
                 wandb_log.update({f'KPIs/{key}': self.log_fn(self.kpis_h[k])})
 
-            # Log to wandb            
-            wandb.log(data=wandb_log, step=self.ep_count)
+            # Log to wandb   
+            if self.wandb:         
+                wandb.log(data=wandb_log, step=self.ep_count)
 
             # Log to terminal
             print(
@@ -128,6 +130,7 @@ class OptunaEvalCallback(EvalCallback):
         n_eval_episodes: int,
         trial: optuna.Trial=None,
         deterministic: bool=True,
+        wandb: bool=True,
         verbose: int=0,
     ):
         super().__init__(
@@ -138,6 +141,7 @@ class OptunaEvalCallback(EvalCallback):
             verbose=verbose,
         )
         self.trial = trial
+        self.wandb = wandb
         self.eval_idx = 0
         self.ep_count = 0
         self.is_pruned = False
@@ -165,7 +169,9 @@ class OptunaEvalCallback(EvalCallback):
                 self.last_mean_kpis.update({f'Final/{READABLE_KPIS[key]}': avg})
                 log_dict[f'Eval/{READABLE_KPIS[key]}'] = avg
                 self._eval_kpis_buffers[key] = []
-            wandb.log(log_dict, step=self.ep_count)
+            
+            if self.wandb:
+                wandb.log(log_dict, step=self.ep_count)
 
             self.eval_idx += 1
             if self.trial is not None:

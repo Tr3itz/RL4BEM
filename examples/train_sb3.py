@@ -36,6 +36,7 @@ def parse_arguments():
     parser.add_argument('--render_step_freq', type=int, help="Step render frequency")
 
     # Wandb logging
+    parser.add_argument('--wandb', action='store_true', help="Wandb logging flag")
     parser.add_argument('--project', type=str, help="Wandb project")
     parser.add_argument('--entity', type=str, help="Wandb entity")
     parser.add_argument('--group', type=str, help="Wandb group")
@@ -78,13 +79,14 @@ def main(args):
         eval_env.set_attr('render_step_freq', args.render_step_freq)
 
 
-    # 4. Initialize wandb run
-    run = wandb.init(
-        project=args.project,
-        entity=args.entity,
-        name=f'{exp_name}_{args.seed}',
-        group=args.group
-    )
+    # 4. (Optional) Initialize wandb run
+    if args.wandb:
+        run = wandb.init(
+            project=args.project,
+            entity=args.entity,
+            name=f'{exp_name}_{args.seed}',
+            group=args.group
+        )
 
     # 5. Initialize SB3 agent
     algo = args.algo if exp_cfgs is None else exp_cfgs['algo']
@@ -107,13 +109,14 @@ def main(args):
 
     # 6. Initialize callbacks
     metadata = train_env.get_attr('env_metadata')[0]
-    kpi_callback = utils.KPICallback()
+    kpi_callback = utils.KPICallback(wandb=args.wandb)
     eval_callback = utils.OptunaEvalCallback(
         eval_env,
         n_eval_episodes=args.n_eval_episodes,
         eval_freq=max(
             metadata['episode_length']*args.n_train_episodes // args.n_evaluations, 1
         ),
+        wandb=args.wandb,
         deterministic=True,
     )
 
@@ -126,9 +129,10 @@ def main(args):
     # 8. Save the policy
     agent.save(os.path.join(exp_dir, f'{args.algo}_seed{args.seed}'))
 
-    # 9. Log last eval KPIs anf terminate wandb run
-    wandb.log(eval_callback.last_mean_kpis, step=args.n_train_episodes)
-    run.finish()
+    # 9. (Optional) Log last eval KPIs anf terminate wandb run
+    if args.wandb:
+        wandb.log(eval_callback.last_mean_kpis, step=args.n_train_episodes)
+        run.finish()
 
 
 if __name__ == '__main__':
