@@ -53,7 +53,7 @@ def main(args):
     exp_cfgs = None
     if args.exp_cfgs_path is not None:
         with open(args.exp_cfgs_path, 'r') as f:
-            exp_cfgs = yaml.load(f)
+            exp_cfgs = yaml.safe_load(f)
     
     # 3. Initialize training and evaluation environment
     train_env = make_vec_env(
