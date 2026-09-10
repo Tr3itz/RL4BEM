@@ -126,7 +126,8 @@ def main(args):
     # 8. Save the policy
     agent.save(os.path.join(exp_dir, f'{args.algo}_seed{args.seed}'))
 
-    # 9. Terminate wandb run
+    # 9. Log last eval KPIs anf terminate wandb run
+    wandb.log(eval_callback.last_mean_kpis, step=args.n_train_episodes)
     run.finish()
 
 

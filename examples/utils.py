@@ -141,6 +141,7 @@ class OptunaEvalCallback(EvalCallback):
         self.eval_idx = 0
         self.ep_count = 0
         self.is_pruned = False
+        self.last_mean_kpis = {}
         self._eval_kpis_buffers = {key: [] for key in READABLE_KPIS.keys()}
 
     def _log_success_callback(self, locals_: Dict[str, Any], globals_: Dict[str, Any]) -> None:
@@ -160,14 +161,15 @@ class OptunaEvalCallback(EvalCallback):
         if self.eval_freq > 0 and self.n_calls % self.eval_freq == 0:
             log_dict = {}
             for key, values in self._eval_kpis_buffers.items():
-                log_dict[f'Eval/{key}'] = float(np.mean(values))
+                avg = float(np.mean(values))
+                self.last_mean_kpis.update({f'Final/{READABLE_KPIS[key]}': avg})
+                log_dict[f'Eval/{READABLE_KPIS[key]}'] = avg
                 self._eval_kpis_buffers[key] = []
             wandb.log(log_dict, step=self.ep_count)
 
             self.eval_idx += 1
-            self.trial.report(self.last_mean_reward, self.eval_idx)
-
             if self.trial is not None:
+                self.trial.report(self.last_mean_reward, self.eval_idx)
                 if self.trial.should_prune():
                     self.is_pruned = True
                     return False
