@@ -107,7 +107,7 @@ class EnergyPlusRunner:
     @property
     def rng(self) -> np.random.Generator:
         """Noise randomization source."""
-        return getattr('_rng', np.random)
+        return getattr(self, '_rng', np.random)
     
     @property
     def simulation_length(self) -> int:
