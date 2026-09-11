@@ -486,7 +486,7 @@ class LivingLabEnv(gym.Env, Environment):
         self._thermostat = component
 
     def reset(self, seed: Optional[int]=None, options: Optional[Mapping[str, Any]]=None):
-        gym.Env.reset(self)
+        gym.Env.reset(self, seed=seed)
         Environment.reset(self)
 
         # Check options
@@ -496,6 +496,9 @@ class LivingLabEnv(gym.Env, Environment):
         # Update seed
         if seed is not None:
             self.seed = seed
+
+        # Set EnergyPlus noise generator
+        self.runner.rng = self.np_random
 
         # Reset devices and thermostat
         self.heat_pump.reset()

@@ -103,6 +103,11 @@ class EnergyPlusRunner:
     def noise_std(self) -> float:
         """Standard deviation of the gaussian noise to introduce into variable readings."""
         return self._noise_std
+
+    @property
+    def rng(self) -> np.random.Generator:
+        """Noise randomization source."""
+        return getattr('_rng', np.random)
     
     @property
     def simulation_length(self) -> int:
@@ -219,6 +224,10 @@ class EnergyPlusRunner:
     def noise_std(self, val: Optional[float]):
         self._noise_std = 0.0 if val is None else val
 
+    @rng.setter
+    def rng(self, generator: np.random.Generator):
+        self._rng = generator
+
     @out_dir.setter
     def out_dir(self, path: str):
         self._out_dir = os.path.join(path, f'ep_output_{self._id}')
@@ -310,7 +319,7 @@ class EnergyPlusRunner:
         handle = self.var_handles.get(handle_key, None)
         assert handle is not None, f"Invalid variable name `{handle_key}`."
         value = self.api.exchange.get_variable_value(self.state, handle) 
-        return value if not noise else value + np.random.normal(scale=self._noise_std)
+        return value if not noise else value + self.rng.normal(scale=self._noise_std)
 
     def extract_kasuda_parameters(self) -> Mapping[str, Union[int, float]]:
         """
