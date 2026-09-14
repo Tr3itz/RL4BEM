@@ -1,9 +1,11 @@
 import wandb
 import optuna
+import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
 from tabulate import tabulate
 from collections import defaultdict, deque
+from typing import Dict
 
 from livinglab.envs.livinglab_env import LivingLabEnv
 
@@ -50,8 +52,8 @@ class LivingLabCallback(BaseCallback):
         self.eval_env = eval_env
         self.eval_freq = eval_freq
         self.hpo_trial = hpo_trial
-        self.is_pruned = False
         self.eval_idx = 0
+        self.eval_rewards = []
 
         # Wandb logging
         self.wandb = wandb
@@ -64,7 +66,24 @@ class LivingLabCallback(BaseCallback):
 
         # KPIs info
         self.kpis_h = defaultdict(lambda: deque(maxlen=window_len))
-        self.last_eval_kpis = {}
+        self.eval_kpis = {}
+
+    @property
+    def is_pruned(self):
+        return False if self.hpo_trial is None else self.hpo_trial.should_prune()
+
+    @property
+    def best_eval_reward(self) -> float:
+        return max(self.eval_rewards)
+
+    @property
+    def last_eval_reward(self) -> float:
+        return self.eval_rewards[-1]
+
+    @property
+    def last_eval_kpis(self) -> Dict[str, float]:
+        kpis = self.eval_kpis[-1]
+        return {f'Final/{k}': v for k, v in kpis.items()}
 
     def _on_step(self) -> bool:
         info = self.locals['infos'][0]
@@ -108,23 +127,23 @@ class LivingLabCallback(BaseCallback):
         # Evaluation
         if self.eval_freq > 0 and self.n_calls % self.eval_freq == 0:
             eval_info = self.eval_env.evaluate(policy=self.model)
-            reward = eval_info['reward']
+            reward = eval_info['reward']['sum']
             kpis = eval_info['kpis']
+            self.eval_rewards.append(reward)
 
             # Logging artifacts
             table = []
-            wandb_log = {}
+            hr_kpis = {}
 
             # Retrieve evaluation KPIs
             for k, v in kpis.items():
                 key = self.READABLE_KPIS[k]
                 table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])           
-                wandb_log.update({f'Eval/{key}': v})
-                self.last_eval_kpis.update({f'Final/{key}': v})
+                hr_kpis.update({key: v})
             
             # Log to wandb   
             if self.wandb:         
-                wandb.log(data=wandb_log, step=self.ep_count)
+                wandb.log(data={f'Eval/{kpi}': v for kpi, v in hr_kpis}, step=self.ep_count)
 
             # Log to terminal
             print(f'\nEVALUATION')
@@ -133,9 +152,8 @@ class LivingLabCallback(BaseCallback):
             # Update optuna
             self.eval_idx += 1
             if self.hpo_trial is not None:
-                self.hpo_trial.report(reward['sum'], self.eval_idx)
-                if self.hpo_trial.should_prune():
-                    self.is_pruned = True
+                self.hpo_trial.report(reward, self.eval_idx)
+                if self.is_pruned:
                     return False
 
         return True
