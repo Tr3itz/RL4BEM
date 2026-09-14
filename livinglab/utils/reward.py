@@ -61,6 +61,21 @@ class NetElectricityConsumptionFunction(RewardFunction):
         return reward
 
 
+class ThermalBatteryUsageFunction(RewardFunction):
+    def __init__(self, env_metadata: Mapping[str, Any]=None):
+        super().__init__(env_metadata=env_metadata)
+
+    def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
+
+        # Data
+        thermal_demand = observations['thermal_demand']
+        energy_from_battery = observations['energy_from_battery']
+        battery_soc = observations['thermal_battery_soc']
+
+        # Reward
+        return -(1 + (thermal_demand - energy_from_battery)*battery_soc)
+
+
 class ComfortRewardFunction(RewardFunction):
     """
     Thermal comfort reward function.
@@ -219,6 +234,57 @@ class NetElectricityConsumptionAndComfortRewardFunction(RewardFunction):
     def __init__(self, env_metadata: Mapping[str, Any], lower_exponent: Optional[float]=None, higher_exponent: Optional[float]=None, coefficients: Optional[Tuple[float]]=None):
         self.__functions: List[RewardFunction] = [
             NetElectricityConsumptionFunction(env_metadata=env_metadata),
+            ComfortRewardFunction(env_metadata=env_metadata, lower_exponent=lower_exponent, higher_exponent=higher_exponent)
+        ]
+        super().__init__(env_metadata)
+        self.coefficients = coefficients
+
+    @property
+    def coefficients(self) -> Tuple:
+        return self._coefficients
+    
+    @RewardFunction.env_metadata.setter
+    def env_metadata(self, env_metadata: Mapping[str, Any]) -> Mapping[str, Any]:
+        RewardFunction.env_metadata.fset(self, env_metadata)
+
+        for f in self.__functions:
+            f.env_metadata = self.env_metadata
+    
+    @coefficients.setter
+    def coefficients(self, coefficients: Tuple):
+        coefficients = [1.0]*len(self.__functions) if coefficients is None else coefficients
+        assert len(coefficients) == len(self.__functions), f'{type(self).__name__} needs {len(self.__functions)} coefficients.' 
+        self._coefficients = coefficients
+
+    def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
+        # Compute each reward 
+        reward = np.array([f.calculate(observations) for f in self.__functions], dtype=np.float32)
+        
+        # Scale rewards by coefficients and sum
+        reward = reward*self.coefficients
+        reward = reward.sum(dtype=np.float32).item()
+
+        return reward
+
+class ThermalBatteryUsageAndComfortRewardFunction(RewardFunction):
+    """
+    Addition of `ThermalBatteryUsageRewardFunction` and `ComfortRewardFunction`.
+
+    Parameters
+    ----------
+    :param env_metadata: Static information about the environment.
+    :type env_metadata: Mapping[str, Any]
+    :param env_metadata: Static information about the environment.
+    :type env_metadata: Mapping[str, Any]
+    :param exponent: Exponent to raise the temperature difference to if exceeding `comfort_band`.
+    :type exponent: Optional[float] 
+    :param coefficients: Coefficents for `ThermalBatteryUsage` and `ComfortReward` values respectively.
+    :type coefficients: Tuple[float], default (1.0, 1.0)
+    """
+    
+    def __init__(self, env_metadata: Mapping[str, Any], lower_exponent: Optional[float]=None, higher_exponent: Optional[float]=None, coefficients: Optional[Tuple[float]]=None):
+        self.__functions: List[RewardFunction] = [
+            ThermalBatteryUsageFunction(env_metadata=env_metadata),
             ComfortRewardFunction(env_metadata=env_metadata, lower_exponent=lower_exponent, higher_exponent=higher_exponent)
         ]
         super().__init__(env_metadata)
