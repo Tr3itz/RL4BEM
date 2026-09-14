@@ -377,6 +377,7 @@ class LivingLabEnv(gym.Env, Environment):
             'run_period_end': rp_end,
             'active_observations': self._active_observations,
             'episode_length': self.episode_length,
+            'eval_split_t': self._eval_split_t,
             'thermostat': self.thermostat.get_metadata(),
             'heat_pump': self.heat_pump.get_metadata(),
             'pv_system': (
