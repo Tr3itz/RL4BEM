@@ -4,6 +4,7 @@ from optuna.pruners import MedianPruner
 from optuna.samplers import TPESampler
 
 import wandb
+import numpy as np
 import pandas as pd
 import os, yaml
 import argparse
@@ -132,7 +133,9 @@ def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
     )
 
     # 5. Add callbacks
-    n_timesteps = train_env.env_metadata['episode_length']*args.n_train_episodes
+    ep_len = train_env.env_metadata.get('eval_split_t', None)
+    ep_len = train_env.env_metadata['episode_length'] if ep_len is None else ep_len 
+    n_timesteps = ep_len*args.n_train_episodes
     callback = LivingLabCallback(
         eval_env=NormalizedSpaceWrapper(eval_env),
         eval_freq=max(n_timesteps // args.n_evaluations, 1),

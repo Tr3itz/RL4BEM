@@ -100,6 +100,8 @@ def main(args):
 
 
     # 6. Initialize callbacks
+    ep_len = train_env.env_metadata.get('eval_split_t', None)
+    ep_len = train_env.env_metadata['episode_length'] if ep_len is None else ep_len
     n_timesteps = train_env.env_metadata['episode_length']*args.n_train_episodes
     callback = LivingLabCallback(
         eval_env=NormalizedSpaceWrapper(eval_env),
