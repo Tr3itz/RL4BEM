@@ -143,7 +143,7 @@ class LivingLabCallback(BaseCallback):
             
             # Log to wandb   
             if self.wandb:         
-                wandb.log(data={f'Eval/{kpi}': v for kpi, v in hr_kpis}, step=self.ep_count)
+                wandb.log(data={f'Eval/{kpi}': v for kpi, v in hr_kpis.items()}, step=self.ep_count)
 
             # Log to terminal
             print(f'\nEVALUATION')
