@@ -1,8 +1,9 @@
 import os
 import json
+import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
-import numpy as np
+from stable_baselines3.common.base_class import BaseAlgorithm
 from matplotlib import pyplot as plt
 from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, Callable
 from typing_extensions import Self
@@ -74,6 +75,7 @@ class LivingLabEnv(gym.Env, Environment):
             base_path: str='../data',
             rp_start: Optional[Mapping[str, int]]=None,
             rp_end: Optional[Mapping[str, int]]=None,
+            rp_split: Optional[Mapping[str, int]]=None,
             thermal_battery_cfgs: Optional[Mapping[str, Any]]=None,
             pv_sys_cfgs: Optional[Mapping[str, Any]]=None,
             controls_per_hour: int=1,
@@ -100,6 +102,9 @@ class LivingLabEnv(gym.Env, Environment):
             f"Number of controls per hour ({self.controls_per_hour}) is not a divider of EnergyPlus hourly " + \
             f"simulation steps ({self.runner.timesteps_per_hour})"
         self.episode_length = self.runner.simulation_length*self.controls_per_hour
+
+        # Calculate the split index
+        self.eval_split_t = self._calculate_split_idx(rp_split=rp_split)
 
         # HVAC and devices
         self.heat_pump = self._load_component(cfgs=heat_pump_cfgs)
@@ -206,20 +211,31 @@ class LivingLabEnv(gym.Env, Environment):
 
     @property
     def truncated(self) -> bool:
-        """LivingLabEnv truncation signal (always `False`)."""
-        return False
+        """LivingLabEnv truncation signal. True when the training period terminates earlier than the run period."""
+        if self._eval_split_t is None:
+            return False
+        return self.episode_time_step == self._eval_split_t
 
     @property
     def info(self) -> Dict[str, Any]:
         """Information dictionary returned upon calling `self.step()`."""
         _info = {}
-        if self.terminated:
+        done = self.terminated or self.truncated
+
+        # Slice
+        if done and self.eval_split_t is not None:
+            start_t = 0 if self.truncated else self.eval_split_t
+            end_t = self.eval_split_t if self.truncated else self.episode_time_step+1
+        else:
+            start_t, end_t = 0, self.episode_time_step+1
+
+        if done:
             # Reward
             _info['reward'] = {
-                'min': self.episode_rewards.min().item(),
-                'max': self.episode_rewards.max().item(),
-                'sum': self.episode_rewards.sum().item(),
-                'mean': self.episode_rewards.mean().item(),
+                'min': self.episode_rewards[start_t:end_t].min().item(),
+                'max': self.episode_rewards[start_t:end_t].max().item(),
+                'sum': self.episode_rewards[start_t:end_t].sum().item(),
+                'mean': self.episode_rewards[start_t:end_t].mean().item(),
             }
 
             # KPIs
@@ -241,6 +257,11 @@ class LivingLabEnv(gym.Env, Environment):
     def runner(self) -> Optional[EnergyPlusRunner]:
         """EnergyPlus backgound thread object."""
         return getattr(self, '_runner', None)
+
+    @property
+    def eval_split_t(self) -> int:
+        """Train/eval split index in EnergyPlus simulation."""
+        return self._eval_split_t
 
     @property
     def observations_metadata(self) -> Mapping[str, Tuple[float]]:
@@ -403,8 +424,13 @@ class LivingLabEnv(gym.Env, Environment):
 
     @runner.setter
     def runner(self, obj: EnergyPlusRunner):
-        assert self.runner is None, 'EnergyPlus runner already assigned.'
+        assert self.runner is None, "EnergyPlus runner already assigned."
         self._runner = obj
+
+    @eval_split_t.setter
+    def eval_split_t(self, t: Optional[int]):
+        assert t is None or 0 < t < self.episode_length, f"Invalid eval split time step. Must be in (0, {self.episode_length})."
+        self._eval_split_t = t
 
     @observations_metadata.setter
     def observations_metadata(self, metadata: Mapping[str, Any]):
@@ -597,6 +623,30 @@ class LivingLabEnv(gym.Env, Environment):
             self.runner.stop()
 
         return self.observations(raw_obs=self._latest_obs), reward, self.terminated, self.truncated, self.info
+
+    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+        """
+        Rollout an evaluation episode given a `policy`.
+
+        Parameters
+        ----------
+        :param policy: Policy to evaluate
+        :type policy: stable_baelines3.common.base_class.BaseAlgorithm
+
+        Returns
+        ----------
+        :return: `self.info` dictionary with evaluation results.
+        :rtype: Dict[str, Any]
+        """
+
+        # Loop through the environment
+        obs, _ = self.reset()
+        terminated = False
+        while not terminated:
+            action, _ = policy.predict(obs, deterministic=True)
+            obs, _, terminated, _, info = self.step(action)
+
+        return info
 
     def render(self, train: bool=True):
         # Create figure
@@ -1040,9 +1090,18 @@ class LivingLabEnv(gym.Env, Environment):
         """
         kpis = {}
 
+        # Slice
+        done = self.terminated or self.truncated
+        if done and self.eval_split_t is not None:
+            start_t = 0 if self.truncated else self.eval_split_t
+            end_t = self.eval_split_t if self.truncated else self.episode_time_step+1
+        else:
+            start_t, end_t = 0, self.episode_time_step+1
+
+        # Discomfort
         discomfort, min_temperature_delta, max_temperature_delta, avg_temperature_delta, avg_hot_temperature_delta, avg_cold_temperature_delta = KPIFunctions.discomfort(
-            indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[:self.episode_time_step+1],
-            indoor_dry_bulb_setpoint=self.thermostat.schedule[:self.episode_time_step+1],
+            indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[start_t:end_t],
+            indoor_dry_bulb_setpoint=self.thermostat.schedule[start_t:end_t],
             comfort_band=self.thermostat.comfort_band
         )
         kpis['discomfort'] = discomfort[-1]
@@ -1053,10 +1112,10 @@ class LivingLabEnv(gym.Env, Environment):
         kpis['avg_indoor_cold_dry_bulb_temperature_delta'] = avg_cold_temperature_delta[-1]
 
         # Reshape energy quantities to match an hourly format
-        hourly_electricity_consumption = UtilsFunctions.hourly_freq_array(arr=self.net_electricity_consumption[:self.episode_time_step+1], freq=self._controls_per_hour)
-        hourly_energy_from_hp = UtilsFunctions.hourly_freq_array(arr=self.energy_from_heat_pump[:self.episode_time_step+1], freq=self._controls_per_hour)
-        hourly_thermal_demand = UtilsFunctions.hourly_freq_array(arr=self._thermal_demand[:self.episode_time_step+1], freq=self._controls_per_hour)
-        hourly_energy_from_battery = UtilsFunctions.hourly_freq_array(arr=self.energy_from_battery[:self.episode_time_step+1], freq=self._controls_per_hour)
+        hourly_electricity_consumption = UtilsFunctions.hourly_freq_array(arr=self.net_electricity_consumption[start_t:end_t], freq=self._controls_per_hour)
+        hourly_energy_from_hp = UtilsFunctions.hourly_freq_array(arr=self.energy_from_heat_pump[start_t:end_t], freq=self._controls_per_hour)
+        hourly_thermal_demand = UtilsFunctions.hourly_freq_array(arr=self._thermal_demand[start_t:end_t], freq=self._controls_per_hour)
+        hourly_energy_from_battery = UtilsFunctions.hourly_freq_array(arr=self.energy_from_battery[start_t:end_t], freq=self._controls_per_hour)
 
         # Ramping
         ramping = KPIFunctions.ramping(net_electricity_consumption=hourly_electricity_consumption)
@@ -1097,6 +1156,28 @@ class LivingLabEnv(gym.Env, Environment):
         kpis['avg_daily_energy_from_battery'] = avg_daily_energy_from_battery
 
         return kpis
+
+    def _calculate_split_idx(self, rp_split: Optional[Mapping[str, int]]) -> int:
+        if rp_split is None:
+            return None
+        
+        # Check the soundess of the run period split
+        rp_start, rp_end = self.runner.run_period
+        start_day = rp_start['day']
+        start_month = rp_start['month']
+        start_year = rp_start['year']
+        end_day = rp_end['day']
+        end_month = rp_end['month']
+        end_year = rp_end['year']
+        assert (
+            start_year <= rp_split['year'] <= end_year or
+            start_month <= rp_split['month'] <= end_month or
+            start_day < rp_split['day'] < end_day
+        ), f"Invalid run period split: {rp_split}. It does not fall between start={rp_start} and end={rp_end}."
+
+        # Calculate split index
+        hourly_split = UtilsFunctions.run_period_in_hours(start=rp_start, end=rp_split) 
+        return hourly_split*self.controls_per_hour
 
     def _load_component(self, cfgs: Optional[Mapping[str, Any]]):
         # Return None (valid only for `ThermalBattery` and `PVLibSystem`)
