@@ -1,101 +1,48 @@
-import optuna
-import wandb
-import pandas as pd
 import stable_baselines3 as sb3
-import warnings; warnings.filterwarnings('ignore')
+import optuna
 from optuna.pruners import MedianPruner
 from optuna.samplers import TPESampler
-from stable_baselines3.common.env_util import make_vec_env
-from wandb.integration.sb3 import WandbCallback
 
+import wandb
+import pandas as pd
 import os, yaml
 import argparse
+import warnings; warnings.filterwarnings('ignore')
 from typing import Any, Dict
 
 import utils
+from livinglab.envs import LivingLabEnv
+from livinglab.utils.wrappers import NormalizedSpaceWrapper
+from livinglab.utils.callbacks import LivingLabCallback
 
 
-def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
-    train_env = make_vec_env(utils.make_env, env_kwargs={'env_cfgs': args.train_config_path}, n_envs=1, seed=args.seed)
-    eval_env = make_vec_env(utils.make_env, env_kwargs={'env_cfgs': args.eval_config_path}, n_envs=1, seed=args.seed)
-    metadata = train_env.get_attr('env_metadata')[0]
-    
-    # Sample hyperparameters for the next trial
-    hyperparams = sample_ppo_params(trial)
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Hyperparameter search for RL algorithms")
 
-    # Log run
-    run_name = f'{args.study_name}-trial{trial.number}'
-    run = wandb.init(
-        project=args.project,
-        entity=args.entity,
-        name=run_name,
-        group=args.group,
-        config={**hyperparams, 'trial_number': trial.number},
-        reinit=True,
-    )
+    # LivingLabEnv
+    parser.add_argument('--study_name', type=str, nargs='?')
+    parser.add_argument('--env_cfgs', type=str, default='../config/train/with_battery/heating_1hr_step.json', help="Path to JSON configuration file")
 
-    # Init the agent with the sampled hyperparameters
-    agent = getattr(sb3, args.algo, None)
-    assert agent is not None, f"Invalid algorithm {args.algo}. Must be in {sb3.__all__}."
-    model = agent(
-        "MlpPolicy",
-        train_env,
-        seed=args.seed,
-        **hyperparams,
-    )
+    # RL
+    parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--algo', type=str, default='PPO')
+    parser.add_argument('--n_trials', type=int, default=100)
+    parser.add_argument('--n_train_episodes', type=int, default=300)
+    parser.add_argument('--n_evaluations', type=int, default=5)
+    parser.add_argument('--n_jobs', type=int, default=1, help="Number of optimizaiton processes")
+    parser.add_argument('--storage',type=str, default=None, help="e.g. sqlite:///study.db")
 
-    # Add callbacks
-    n_timesteps = metadata['episode_length']*args.n_train_episodes
-    eval_callback = utils.OptunaEvalCallback(
-        eval_env,
-        trial=trial,
-        n_eval_episodes=args.n_eval_episodes,
-        eval_freq=max(n_timesteps // args.n_evaluations, 1),
-        deterministic=True,
-    )
-    wandb_callback = WandbCallback(gradient_save_freq=0, model_save_path=None, verbose=0)
-    custom_callback = utils.KPICallback()
+    # Wandb logging
+    parser.add_argument('--wandb', action='store_true', help="Wandb logging flag")
+    parser.add_argument('--project', type=str, help="Wandb project")
+    parser.add_argument('--entity', type=str, help="Wandb entity")
+    parser.add_argument('--group', type=str, help="Wandb group")
 
-    # Start trial
-    try:
-        model.learn(
-            total_timesteps=n_timesteps,
-            callback=[eval_callback, wandb_callback, custom_callback],
-        )
-    except (AssertionError, ValueError) as exc:
-        wandb.log({"trial_failed": 1})
-        run.finish()
-        raise optuna.exceptions.TrialPruned(str(exc))
-    finally:
-        train_env.close()
-        eval_env.close()
+    # Results
+    parser.add_argument('--top', type=int, default=5, help="Number of top trials to save")
+    parser.add_argument('--save_path', type=str, default='../config/algo/search', help="Path to parameters directory")
 
-    if eval_callback.is_pruned:
-        run.finish()
-        raise optuna.exceptions.TrialPruned()
-
-    # Log the results if not pruned
-    mean_reward = eval_callback.best_mean_reward
-    wandb.log({"Trials/mean_reward": mean_reward}, step=args.n_train_episodes)
-    run.finish()
-
-    return mean_reward
-
-
-def sample_ppo_params(trial: optuna.Trial) -> Dict[str, Any]:
-    return {
-        'learning_rate': trial.suggest_float('learning_rate', 1e-5, 1e-3, log=True),
-        'n_steps': trial.suggest_categorical('n_steps', [512, 1024, 2048, 4096, 8192]),
-        'batch_size': trial.suggest_categorical('batch_size', [32, 64, 128, 256]),
-        'n_epochs': trial.suggest_int('n_epochs', 3, 40),
-        'gamma': trial.suggest_float('gamma', 0.9, 0.9999, log=True),
-        'gae_lambda': trial.suggest_float('gae_lambda', 0.8, 0.999),
-        'ent_coef': trial.suggest_float('ent_coef', 1e-8, 0.1, log=True),
-        'vf_coef': trial.suggest_float('vf_coef', 1e-4, 1.0, log=True),
-        'max_grad_norm': trial.suggest_float('max_grad_norm', 1e-4, 1.0, log=True),
-        'clip_range': trial.suggest_float('clip_range', 0.1, 0.5),
-        'target_kl': trial.suggest_float('target_kl', 0.01, 0.05, log=True),
-    }
+    return parser.parse_args()
 
 
 def save_study(study: optuna.Study, args: argparse.Namespace):
@@ -124,10 +71,7 @@ def save_study(study: optuna.Study, args: argparse.Namespace):
         os.makedirs(params_dir, exist_ok=True)
         base_dict = {
             'algo': args.algo,
-            'env_cfgs': {
-                'train': args.train_config_path,
-                'eval': args.eval_config_path,
-            }
+            'env_cfgs': args.env_cfgs
         }
         for i, params in enumerate(top_trials):
             fname = os.path.join(params_dir, f'{args.algo}_top{i+1}.yaml')
@@ -135,42 +79,98 @@ def save_study(study: optuna.Study, args: argparse.Namespace):
                 yaml.dump({**base_dict, 'params': {**params}}, f)
 
 
-def parse_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Hyperparameter search for RL algorithms")
+def sample_ppo_params(trial: optuna.Trial) -> Dict[str, Any]:
+    return {
+        'learning_rate': trial.suggest_float('learning_rate', 1e-5, 1e-3, log=True),
+        'n_steps': trial.suggest_categorical('n_steps', [512, 1024, 2048, 4096, 8192]),
+        'batch_size': trial.suggest_categorical('batch_size', [32, 64, 128, 256]),
+        'n_epochs': trial.suggest_int('n_epochs', 3, 40),
+        'gamma': trial.suggest_float('gamma', 0.9, 0.9999, log=True),
+        'gae_lambda': trial.suggest_float('gae_lambda', 0.8, 0.999),
+        'ent_coef': trial.suggest_float('ent_coef', 1e-8, 0.1, log=True),
+        'vf_coef': trial.suggest_float('vf_coef', 1e-4, 1.0, log=True),
+        'max_grad_norm': trial.suggest_float('max_grad_norm', 1e-4, 1.0, log=True),
+        'clip_range': trial.suggest_float('clip_range', 0.1, 0.5),
+        'target_kl': trial.suggest_float('target_kl', 0.01, 0.05, log=True),
+    }
 
-    # LivingLabEnv
-    parser.add_argument('--study_name', type=str, nargs='?')
-    parser.add_argument('--train_config_path', type=str, default='../config/no_battery/train/heating_15min_step.json', help="Path to JSON configuration file")
-    parser.add_argument('--eval_config_path', type=str, default='../config/no_battery/eval/heating_15min_step.json', help="Path to JSON configuration file")
 
-    # RL
-    parser.add_argument('--seed', type=int, default=42)
-    parser.add_argument('--algo', type=str, default='PPO')
-    parser.add_argument('--n_trials', type=int, default=100)
-    parser.add_argument('--n_train_episodes', type=int, default=500)
-    parser.add_argument('--n_envs', type=int, default=4)
-    parser.add_argument('--n_evaluations', type=int, default=5)
-    parser.add_argument('--n_eval_episodes', type=int, default=10)
-    parser.add_argument('--n_jobs', type=int, default=1)
-    parser.add_argument('--storage',type=str, default=None, help="e.g. sqlite:///study.db")
+def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
+    # 1. Initialize training and evaluation environment
+    train_env = LivingLabEnv.from_json( 
+        config=args.env_cfgs,
+        update={'seed': args.seed}
+    )
+    eval_env = LivingLabEnv.from_json( 
+        config=args.env_cfgs,
+        update={'seed': args.seed}
+    )
+    
+    # 2. Sample hyperparameters for the next trial
+    hyperparams = sample_ppo_params(trial)
 
-    # Wandb logging
-    parser.add_argument('--wandb', action='store_true', help="Wandb logging flag")
-    parser.add_argument('--project', type=str, help="Wandb project")
-    parser.add_argument('--entity', type=str, help="Wandb entity")
-    parser.add_argument('--group', type=str, help="Wandb group")
+    # 3. (Optional) Log run
+    if args.wandb:
+        run_name = f'{args.study_name}-trial{trial.number}'
+        run = wandb.init(
+            project=args.project,
+            entity=args.entity,
+            name=run_name,
+            group=args.group,
+            config={**hyperparams, 'trial_number': trial.number},
+            reinit=True,
+        )
 
-    # Results
-    parser.add_argument('--top', type=int, default=5, help="Number of top trials to save")
-    parser.add_argument('--save_path', type=str, default='../config/algo', help="Path to parameters directory")
+    # 4. Init the agent with the sampled hyperparameters
+    agent = getattr(sb3, args.algo, None)
+    assert agent is not None, f"Invalid algorithm {args.algo}. Must be in {sb3.__all__}."
+    model = agent(
+        policy='MlpPolicy',
+        env=NormalizedSpaceWrapper(train_env),
+        seed=args.seed,
+        **hyperparams,
+    )
 
-    return parser.parse_args()
+    # 5. Add callbacks
+    n_timesteps = train_env.env_metadata['episode_length']*args.n_train_episodes
+    callback = LivingLabCallback(
+        eval_env=NormalizedSpaceWrapper(eval_env),
+        eval_freq=max(n_timesteps // args.n_evaluations, 1),
+        hpo_trial=trial,
+        wandb=args.wandb
+    )
+
+    # 6. Start trial (catch pruning exceptions)
+    try:
+        model.learn(
+            total_timesteps=n_timesteps,
+            callback=[callback],
+        )
+    except (AssertionError, ValueError) as exc:
+        wandb.log({"trial_failed": 1})
+        run.finish()
+        raise optuna.exceptions.TrialPruned(str(exc))
+    finally:
+        train_env.close()
+        eval_env.close()
+
+    if callback.is_pruned:
+        run.finish()
+        raise optuna.exceptions.TrialPruned()
+
+    # 7. (Optional) Log the results if not pruned
+    eval_reward = callback.best_eval_reward
+    if args.wandb:
+        wandb.log({"Trials/eval_reward": eval_reward}, step=0)
+        run.finish()
+
+    return eval_reward
 
 
 def main():
     args = parse_arguments()
 
-    # Optuna
+    # Optuna study
     sampler = TPESampler(seed=args.seed)
     pruner = MedianPruner(n_startup_trials=5, n_warmup_steps=args.n_evaluations // 2)
     study = optuna.create_study(
@@ -187,7 +187,7 @@ def main():
     if entry_point is not None:
         study.enqueue_trial(entry_point)
 
-    # HPO
+    # Start the study
     study.optimize(
         lambda trial: objective(trial, args),
         n_trials=args.n_trials,

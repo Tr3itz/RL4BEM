@@ -58,11 +58,11 @@ def main(args):
     
     # 3. Initialize training and evaluation environment
     train_env = LivingLabEnv.from_json( 
-        config=args.train_env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['train'],
+        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['train'],
         update={'seed': args.seed}
     )
     eval_env = LivingLabEnv.from_json( 
-        config=args.eval_env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['eval'],
+        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['eval'],
         update={'seed': args.seed}
     )
     if args.render:
