@@ -1,6 +1,5 @@
 # SB3
 import stable_baselines3 as sb3
-from stable_baselines3.common.env_util import make_vec_env
 
 # Utils
 import os
@@ -11,19 +10,20 @@ import warnings; warnings.filterwarnings('ignore')
 from datetime import datetime
 
 # LivingLab imports
-import utils
+from livinglab.envs import LivingLabEnv
+from livinglab.utils.wrappers import NormalizedSpaceWrapper
+from livinglab.utils.callbacks import LivingLabCallback
 
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description='Example on training an RL agent on LivingLab')
 
-    # Experiment configd
+    # Experiment configs
     parser.add_argument('--exp_name', type=str, nargs='?', help="Name of the experiment")
     parser.add_argument('--exp_cfgs_path', type=str, nargs='?', help="Path to the default experiment configurations")
 
     # LivingLab configs
-    parser.add_argument('--train_env_cfgs', type=str, default='../config/no_battery/heating_15min_step.json', help="Path to JSON configuration file of the training environment")
-    parser.add_argument('--eval_env_cfgs', type=str, default='../config/no_battery/heating_15min_step.json', help="Path to JSON configuration file of the evaluation environment")
+    parser.add_argument('--env_cfgs', type=str, default='../config/train/with_battery/heating_1hr_step.json', help="Path to JSON configuration file of the training environment")
 
     # RL configs
     parser.add_argument('--algo', type=str, nargs='?', help="RL Algorithm")
@@ -57,26 +57,18 @@ def main(args):
             exp_cfgs = yaml.safe_load(f)
     
     # 3. Initialize training and evaluation environment
-    train_env = make_vec_env(
-        utils.make_env, 
-        env_kwargs={
-            'env_cfgs': args.train_env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['train'],
-            'update': {'seed': args.seed}
-        },
-        seed=args.seed
+    train_env = LivingLabEnv.from_json( 
+        config=args.train_env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['train'],
+        update={'seed': args.seed}
     )
-    eval_env = make_vec_env(
-        utils.make_env, 
-        env_kwargs={
-            'env_cfgs': args.eval_env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['eval'],
-            'update': {'seed': args.seed}
-        },
-        seed=args.seed
+    eval_env = LivingLabEnv.from_json( 
+        config=args.eval_env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['eval'],
+        update={'seed': args.seed}
     )
     if args.render:
-        eval_env.set_attr('render_dir', os.path.join(exp_dir, 'render'))
-        eval_env.set_attr('render_ep_freq', args.render_ep_freq)
-        eval_env.set_attr('render_step_freq', args.render_step_freq)
+        eval_env.render_dir = os.path.join(exp_dir, 'render')
+        eval_env.render_ep_freq = args.render_ep_freq
+        eval_env.render_step_freq = args.render_step_freq
 
 
     # 4. (Optional) Initialize wandb run
@@ -95,43 +87,38 @@ def main(args):
     if exp_cfgs is None:
         agent = model(
             policy='MlpPolicy',
-            env=train_env,
+            env=NormalizedSpaceWrapper(train_env),
             seed=args.seed
         )
     else:
         agent = model(
             policy='MlpPolicy',
-            env=train_env,
+            env=NormalizedSpaceWrapper(train_env),
             seed=args.seed,
             **exp_cfgs['params']
         )
 
 
     # 6. Initialize callbacks
-    metadata = train_env.get_attr('env_metadata')[0]
-    kpi_callback = utils.KPICallback(wandb=args.wandb)
-    eval_callback = utils.OptunaEvalCallback(
-        eval_env,
-        n_eval_episodes=args.n_eval_episodes,
-        eval_freq=max(
-            metadata['episode_length']*args.n_train_episodes // args.n_evaluations, 1
-        ),
-        wandb=args.wandb,
-        deterministic=True,
+    n_timesteps = train_env.env_metadata['episode_length']*args.n_train_episodes
+    callback = LivingLabCallback(
+        eval_env=NormalizedSpaceWrapper(eval_env),
+        eval_freq=max(n_timesteps // args.n_evaluations, 1),
+        wandb=args.wandb
     )
 
     # 7. Train the agent
     _ = agent.learn(
-        total_timesteps=metadata['episode_length']*args.n_train_episodes,
-        callback=[kpi_callback, eval_callback]
+        total_timesteps=n_timesteps,
+        callback=[callback]
     )
 
     # 8. Save the policy
-    agent.save(os.path.join(exp_dir, f'{args.algo}_seed{args.seed}'))
+    agent.save(os.path.join(exp_dir, f'{algo}_seed{args.seed}'))
 
     # 9. (Optional) Log last eval KPIs anf terminate wandb run
     if args.wandb:
-        wandb.log(eval_callback.last_mean_kpis, step=args.n_train_episodes)
+        wandb.log(callback.last_eval_kpis, step=args.n_train_episodes)
         run.finish()
 
 
