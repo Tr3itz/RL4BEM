@@ -164,7 +164,7 @@ def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
     # 7. (Optional) Log the results if not pruned
     eval_reward = callback.best_eval_reward
     if args.wandb:
-        wandb.log({"Trials/eval_reward": eval_reward}, step=0)
+        wandb.log({"Trials/eval_reward": eval_reward}, step=args.n_train_episodes)
         run.finish()
 
     return eval_reward

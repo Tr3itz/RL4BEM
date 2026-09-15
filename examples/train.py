@@ -58,11 +58,11 @@ def main(args):
     
     # 3. Initialize training and evaluation environment
     train_env = LivingLabEnv.from_json( 
-        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['train'],
+        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs'],
         update={'seed': args.seed}
     )
     eval_env = LivingLabEnv.from_json( 
-        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs']['eval'],
+        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs'],
         update={'seed': args.seed}
     )
     if args.render:
@@ -102,7 +102,7 @@ def main(args):
     # 6. Initialize callbacks
     ep_len = train_env.env_metadata.get('eval_split_t', None)
     ep_len = train_env.env_metadata['episode_length'] if ep_len is None else ep_len
-    n_timesteps = train_env.env_metadata['episode_length']*args.n_train_episodes
+    n_timesteps = ep_len*args.n_train_episodes
     callback = LivingLabCallback(
         eval_env=NormalizedSpaceWrapper(eval_env),
         eval_freq=max(n_timesteps // args.n_evaluations, 1),
