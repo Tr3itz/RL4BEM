@@ -66,7 +66,7 @@ class LivingLabCallback(BaseCallback):
 
         # KPIs info
         self.kpis_h = defaultdict(lambda: deque(maxlen=window_len))
-        self.eval_kpis = {}
+        self.eval_kpis = []
 
     @property
     def is_pruned(self):
@@ -140,6 +140,7 @@ class LivingLabCallback(BaseCallback):
                 key = self.READABLE_KPIS[k]
                 table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])           
                 hr_kpis.update({key: v})
+            self.eval_kpis.append(hr_kpis)
             
             # Log to wandb   
             if self.wandb:         
