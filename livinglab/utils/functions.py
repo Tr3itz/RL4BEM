@@ -213,6 +213,49 @@ class UtilsFunctions:
         _align_yaxis(ax, ax_twin)
         ax.plot(np.zeros(time_steps), color='black', linestyle='--')
         ax.grid('on')
+
+    @staticmethod
+    def render_mshp_control(
+        ax: Axes, 
+        bx: Axes, 
+        mshp_signal: np.ndarray,
+        outdoor_dry_bulb_temperature: np.ndarray,
+        underground_temperature: np.ndarray, 
+        time_steps: int
+    ):
+
+        # Heat Pump signal
+        ax.plot(range(len(mshp_signal)), mshp_signal, linewidth=2.0, color='xkcd:orange')
+        ax.fill_between(
+            range(time_steps),
+            np.zeros(time_steps),
+            np.ones(time_steps),
+            color='xkcd:light purple',
+            alpha=0.1,
+            label='Air'
+        )
+        ax.fill_between(
+            range(time_steps),
+            np.zeros(time_steps),
+            -np.ones(time_steps),
+            color='xkcd:baby blue',
+            alpha=0.1,
+            label='Water'
+        )
+        ax.set_ylabel('MSHP Signal [%]')
+        ax.legend(
+            title='Sources',
+            title_fontproperties={'weight': 'bold'}
+        )
+        ax.set_title('Multi-Source Heat Pump Usage', fontweight='bold')
+        ax.grid('on')
+
+        # Source temperatures
+        bx.plot(outdoor_dry_bulb_temperature, color='xkcd:light purple', label='Outdoor Dry-Bulb Temperature')
+        bx.plot(underground_temperature, color='xkcd:baby blue', label='Underground Temperature')
+        bx.set_ylabel('Temperature [°C]')
+        bx.legend()
+        bx.grid('on')
                     
 
 class KPIFunctions:

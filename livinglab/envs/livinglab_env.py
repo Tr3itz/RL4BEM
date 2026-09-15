@@ -649,9 +649,9 @@ class LivingLabEnv(gym.Env, Environment):
 
         return info
 
-    def render(self, train: bool=True):
+    def render(self):
         # Create figure
-        fig = plt.figure(figsize=[20,10])
+        fig1 = plt.figure(figsize=[20,10])
 
         # Figure window
         min_t = max(0, self.episode_time_step - self.render_step_freq//2)
@@ -661,7 +661,7 @@ class LivingLabEnv(gym.Env, Environment):
         window = max_t - min_t
 
         # Indoor state
-        ax = fig.add_subplot(2,1,1)
+        ax = fig1.add_subplot(2,1,1)
         UtilsFunctions.render_indoor_state(
             ax=ax, 
             indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
@@ -672,7 +672,7 @@ class LivingLabEnv(gym.Env, Environment):
         )
         
         # Thermal demand and Battery energy balance
-        bx = fig.add_subplot(2,1,2)
+        bx = fig1.add_subplot(2,1,2)
         UtilsFunctions.render_device_control(
             ax=bx,
             thermal_demand=self._thermal_demand[min_t:self.episode_time_step],
@@ -681,10 +681,34 @@ class LivingLabEnv(gym.Env, Environment):
         )
 
         # Save the figure
-        dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}') if train else self._render_dir
+        dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}', 'indoor_state')
         os.makedirs(dir, exist_ok=True)
-        fig.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
-        plt.close(fig=fig)
+        fig1.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
+        plt.close(fig=fig1)
+
+        # Plot the usage of the MSHP
+        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+            fig2 = plt.figure(figsize=[20,10])
+            mshp_signal = self.energy_from_heat_pump*self.controls_per_hour / self.heat_pump.nominal_power
+            mshp_signal *= self.heat_pump.source_history
+
+            ax = fig2.add_subplot(2,1,1)
+            bx = fig2.add_subplot(2,1,2)
+            UtilsFunctions.render_mshp_control(
+                ax=ax,
+                bx=bx,
+                mshp_signal=mshp_signal[min_t:self.episode_time_step],
+                outdoor_dry_bulb_temperature=self._outdoor_dry_bulb_temperature[min_t:self.episode_time_step],
+                underground_temperature=self.heat_pump.underground_temperature[min_t:self.episode_time_step],
+                time_steps=window
+            )
+
+            # Save the figure
+            dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}', 'mshp_usage')
+            os.makedirs(dir, exist_ok=True)
+            fig2.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
+            plt.close(fig=fig2)
+
 
     def close(self):
         if self.runner is not None:

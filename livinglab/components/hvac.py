@@ -258,6 +258,7 @@ class MultiSourceHeatPump(HeatPump):
     def reset(self):
         super().reset()
         self._underground_temperature = np.zeros(self.episode_length, dtype=np.float32)
+        self._source_history = np.zeros(self.episode_length, dtype=np.float32)
 
     @property
     def active_source(self) -> str:
@@ -272,11 +273,17 @@ class MultiSourceHeatPump(HeatPump):
     @property
     def underground_temperature(self) -> np.ndarray:
         return self._underground_temperature
+
+    @property
+    def source_history(self) -> np.ndarray:
+        return self._source_history
     
     @active_source.setter
     def active_source(self, source: str):
         assert source in ['air', 'water'], f'Unknown HP source {source}. Must be either `air` or `water`.'
         self._active_source = source
+        if hasattr(self, '_source_history'):
+            self._source_history[self.episode_time_step] = 1 if source == 'air' else -1
     
     @kasuda_params.setter
     def kasuda_params(self, params: Mapping[str, Union[int, float]]):
