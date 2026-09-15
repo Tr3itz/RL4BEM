@@ -66,9 +66,9 @@ class ElectricDevice(Device):
         }
 
 
-class HeatPump(ElectricDevice):
+class SingleSourceHeatPump(ElectricDevice):
     """
-    Air powered Heat Pump class.
+    Single-Source Heat Pump class.
 
     Parameters
     ----------
@@ -82,18 +82,37 @@ class HeatPump(ElectricDevice):
     :type target_temperature: Mapping[str, float]
     :param **kwargs: Other keyword arguments to initialize super classes.
     :type **kwargs: Mapping[str, Any]
+
+    NOTE
+    ----------
+    This Heat Pump sources its energy by exchanging heat EXCUSIVELY with ambient air or the ground through an underground water loop.
     """
     def __init__(
             self, 
             efficiency: float, 
             nominal_power: float, 
             mode: str, 
-            target_temperature: Mapping[str, float], 
+            target_temperature: Mapping[str, float],
+            tank_depth: Optional[float]=None, 
+            soil_alpha: Optional[float]=None, 
+            kasuda_params: Optional[Mapping[str, Union[str, float]]]=None, 
+            source: Optional[str]=None,
             **kwargs: Mapping[str, Any]
         ):
         super().__init__(efficiency=efficiency, nominal_power=nominal_power, **kwargs)
+
+        # Standard Heat Pump info
         self.mode = mode
         self.target_temperature = target_temperature
+        self.source = source
+
+        # Water tank info for Water-To-Air heat pump
+        self.tank_depth = tank_depth
+        self.soil_alpha = soil_alpha
+        self.kasuda_params = kasuda_params
+        assert not(
+            self.source == 'water' and (self.tank_depth is None or self.soil_alpha is None)
+        ), "No water tank info provided for Water-To-Air heat pump."
 
     @property
     def mode(self) -> str:
@@ -104,6 +123,24 @@ class HeatPump(ElectricDevice):
     def target_temperature(self) -> float:
         """Heat Pump target temperature for CoP measurement."""
         return self._target_temperature[self._mode]
+
+    @property
+    def kasuda_params(self) -> Mapping[str, Union[int, float]]:
+        """Return the parameters used by the Kasuda model."""
+        return self._kasuda_params
+
+    @property
+    def source(self) -> Optional[str]:
+        """Source the heat pump echanges heat with."""
+        return self._source
+
+    @property
+    def source_history(self) -> np.ndarray:
+        return self._source_history
+
+    @property
+    def underground_temperature(self) -> np.ndarray:
+        return self._underground_temperature
     
     @mode.setter
     def mode(self, mode: str):
@@ -115,14 +152,23 @@ class HeatPump(ElectricDevice):
         assert dict.keys() == {'cooling', 'heating'}, f"Invaid schema for target temperatures: {dict.keys()}."
         self._target_temperature = dict
 
-    def get_cop(self, outdoor_dry_bulb_temperature: Union[Iterable[float], float], mode: Optional[str]=None) -> float:
+    @kasuda_params.setter
+    def kasuda_params(self, params: Mapping[str, Union[int, float]]):
+        self._kasuda_params = params
+
+    @source.setter
+    def source(self, new_source: Optional[str]):
+        assert new_source is None or new_source in ['air', 'water'], f"Source {new_source} is not supported. Choose either `air` or `water`."
+        self._source = new_source
+
+    def get_cop(self, source_temperature: Union[Iterable[float], float], mode: Optional[str]=None) -> float:
         """
         Calculate the Carnot cycle CoP for heating or cooling mode. CoP is set to 20 if < 0 or > 20.
 
         Parameters
         ----------
-        :param outdoor_dry_bulb_temperature: Outdoor dry bulb temperature [C].
-        :type outdoor_dry_bulb_temperature: float
+        :param source_temperature: Source temperature [C].
+        :type source_temperature: float
         :param mode: Heat Pump mode for CoP computation.
         :type mode: Optional[str]
 
@@ -140,25 +186,34 @@ class HeatPump(ElectricDevice):
 
         # Convert temperature from Celcius fo Kelvin
         c_to_k = lambda x: x + 273.15
-        outdoor_dry_bulb_temperature = np.array(outdoor_dry_bulb_temperature, dtype=np.float32)
+        source_temperature = np.array(source_temperature, dtype=np.float32)
 
         # Calculate CoP
         if mode == 'heating':
-            cop = self.efficiency*c_to_k(target_temperature) / np.maximum((target_temperature - outdoor_dry_bulb_temperature), 1e-6)
+            cop = self.efficiency*c_to_k(target_temperature) / np.maximum((target_temperature - source_temperature), 1e-6)
         else:
-            cop = self.efficiency*c_to_k(target_temperature) / np.maximum((outdoor_dry_bulb_temperature - target_temperature), 1e-6)
+            cop = self.efficiency*c_to_k(target_temperature) / np.maximum((source_temperature - target_temperature), 1e-6)
         
         cop = np.array(cop, dtype=np.float32)
         cop[cop < 0] = 20
         cop[cop > 20] = 20
         return cop
 
-    def get_max_output_power(self, outdoor_dry_bulb_temperature: float, max_electric_power: Optional[float]) -> float:
+    def reset(self):
+        super().reset()
+        self._underground_temperature = np.zeros(self.episode_length, dtype=np.float32)
+        self._source_history = np.ones(self.episode_length, dtype=np.float32)
+        if self.source == 'water':
+            self._source_history = -self._source_history
+
+    def get_max_output_power(self, doy: int, outdoor_dry_bulb_temperature: float, max_electric_power: Optional[float], source: Optional[str]=None) -> float:
         """
         Calculate maximum output power from heat pump given `cop`, `available_nominal_power` and `max_electric_power` limitations.
 
         Parameters
         ----------
+        :param doy: Day of the year (1-365)
+        :type doy: int
         :param outdoor_dry_bulb_temperature: Outdoor dry bulb temperature [C].
         :type outdoor_dry_bulb_temperature: float
         :param max_electric_power: Maximum amount of electric power that the heat pump can consume from the power grid.
@@ -166,11 +221,20 @@ class HeatPump(ElectricDevice):
 
         Returns
         ----------
-        :return: the calculated maximum output power [kW].
+        :return: the calculated maximum output power.
         :rtype: float
         """
+        # Choose source
+        source = self.source if source is None else source
+        assert source is not None, "No source has been set/selected."
+        underground_temperature = self.kasuda_underground_temperature(doy=doy)
+        source_temperature = (
+            outdoor_dry_bulb_temperature if source == 'air' else
+            underground_temperature
+        )
+
         # Compute CoP 
-        cop = self.get_cop(outdoor_dry_bulb_temperature)
+        cop = self.get_cop(source_temperature)
 
         if max_electric_power is None: 
             max_out_power = self.available_nominal_power*cop  
@@ -179,7 +243,7 @@ class HeatPump(ElectricDevice):
 
         return max_out_power.astype(np.float32)
 
-    def get_input_power(self, output_power: float, outdoor_dry_bulb_temperature: float) -> float:
+    def get_input_power(self, output_power: float, doy: int, outdoor_dry_bulb_temperature: float, source: Optional[str]=None) -> float:
         """
         Calculate power needed to meet `output_power` given `cop` limitations.
 
@@ -195,99 +259,16 @@ class HeatPump(ElectricDevice):
         :return: the calculated input power to supply [kW].
         :rtype: float
         """
-        return output_power/self.get_cop(outdoor_dry_bulb_temperature)
-    
-    def get_metadata(self) -> Mapping[str, Any]:
-        return {
-            **super().get_metadata(),
-            'mode': self._mode,
-            'target_temperature': self._target_temperature
-        }
-    
+        # Choose source
+        source = self.source if source is None else source
+        assert source is not None, "No source has been set/selected."
+        underground_temperature = self.kasuda_underground_temperature(doy=doy)
+        source_temperature = (
+            outdoor_dry_bulb_temperature if source == 'air' else
+            underground_temperature
+        )
 
-class MultiSourceHeatPump(HeatPump):
-    """
-    Multi-Source Heat Pump device class.
-
-    Parameters
-    ----------
-    :param efficiency: Technical efficiency.
-    :type efficiency: float
-    :param nominal_power: Heat Pump's nominal power.
-    :type nominal_power: float
-    :param mode: Heat Pump HVAC mode (either `cooling` or `heating`).
-    :type mode: str
-    :param target_temperature: Target temperature for CoP measurement.
-    :type target_temperature: float
-    :param tank_depth: Depth level of the undergound loop.
-    :type tank_depth: float
-    :param soil_alpha: Soil thermal diffusivity.
-    :type soil_alpha: float
-    :param kasuda_params: Kasuda models parameters for estimating underground temperature.
-    :type kasuda_params: Mapping[str, float]
-    :param **kwargs: Other keyword arguments to initialize super classes.
-    :type **kwargs: Mapping[str, Any]
-
-    NOTE
-    ----------
-    This Heat Pump sources its energy either from the external air or water stored in an underground loop.
-    """
-    def __init__(
-            self, 
-            efficiency: float, 
-            nominal_power: float, 
-            mode: str, 
-            target_temperature: Mapping[str, float], 
-            tank_depth: float, 
-            soil_alpha: float, 
-            kasuda_params: Optional[Mapping[str, Union[str, float]]]=None, 
-            **kwargs
-        ):
-        super().__init__(efficiency=efficiency, nominal_power=nominal_power, mode=mode, target_temperature=target_temperature, **kwargs)
-
-        # Water tank info
-        self.tank_depth = tank_depth
-        self.soil_alpha = soil_alpha
-
-        # Parameters for the Kasuda model
-        self.kasuda_params = kasuda_params
-
-        # Active source
-        self.active_source = 'air'
-
-    def reset(self):
-        super().reset()
-        self._underground_temperature = np.zeros(self.episode_length, dtype=np.float32)
-        self._source_history = np.zeros(self.episode_length, dtype=np.float32)
-
-    @property
-    def active_source(self) -> str:
-        """Return the source currently used by the DSHP."""
-        return self._active_source
-
-    @property
-    def kasuda_params(self) -> Mapping[str, Union[int, float]]:
-        """Return the parameters used by the Kasuda model."""
-        return self._kasuda_params
-
-    @property
-    def underground_temperature(self) -> np.ndarray:
-        return self._underground_temperature
-
-    @property
-    def source_history(self) -> np.ndarray:
-        return self._source_history
-    
-    @active_source.setter
-    def active_source(self, source: str):
-        assert source in ['air', 'water'], f'Unknown HP source {source}. Must be either `air` or `water`.'
-        self._active_source = source
-        if hasattr(self, '_source_history'):
-            self._source_history[self.episode_time_step] = 1 if source == 'air' else -1
-    
-    @kasuda_params.setter
-    def kasuda_params(self, params: Mapping[str, Union[int, float]]):
-        self._kasuda_params = params
+        return output_power/self.get_cop(source_temperature)
 
     def kasuda_underground_temperature(self, doy: Union[int, np.ndarray], update: bool=False) -> Union[float, np.ndarray]:
         """
@@ -327,8 +308,91 @@ class MultiSourceHeatPump(HeatPump):
             self._underground_temperature[self.episode_time_step] = temperature
 
         return temperature.astype(np.float32)
+    
+    def get_metadata(self) -> Mapping[str, Any]:
+        return {
+            **super().get_metadata(),
+            'mode': self._mode,
+            'target_temperature': self._target_temperature,
+            'source': self._source,
+            'tank_depth': self.tank_depth,
+            'soil_aplha': self.soil_alpha,
+            'kasuda_params': {
+                **self.kasuda_params
+            }
+        }
+    
 
-    def get_max_output_power(self, doy: int, outdoor_dry_bulb_temperature: float, max_electric_power: Optional[float]) -> float:
+class MultiSourceHeatPump(SingleSourceHeatPump):
+    """
+    Multi-Source Heat Pump device class.
+
+    Parameters
+    ----------
+    :param efficiency: Technical efficiency.
+    :type efficiency: float
+    :param nominal_power: Heat Pump's nominal power.
+    :type nominal_power: float
+    :param mode: Heat Pump HVAC mode (either `cooling` or `heating`).
+    :type mode: str
+    :param target_temperature: Target temperature for CoP measurement.
+    :type target_temperature: float
+    :param tank_depth: Depth level of the undergound loop.
+    :type tank_depth: float
+    :param soil_alpha: Soil thermal diffusivity.
+    :type soil_alpha: float
+    :param kasuda_params: Kasuda models parameters for estimating underground temperature.
+    :type kasuda_params: Mapping[str, float]
+    :param **kwargs: Other keyword arguments to initialize super classes.
+    :type **kwargs: Mapping[str, Any]
+
+    NOTE
+    ----------
+    This Heat Pump sources its energy by exchanging heat DYNAMICALLY with ambient air or the ground through an underground water loop.
+    """
+    def __init__(
+            self, 
+            efficiency: float, 
+            nominal_power: float, 
+            mode: str, 
+            target_temperature: Mapping[str, float], 
+            tank_depth: float, 
+            soil_alpha: float, 
+            kasuda_params: Optional[Mapping[str, Union[str, float]]]=None, 
+            **kwargs
+        ):
+        super().__init__(
+            efficiency=efficiency, 
+            nominal_power=nominal_power, 
+            mode=mode, 
+            target_temperature=target_temperature,
+            tank_depth=tank_depth,
+            soil_alpha=soil_alpha,
+            kasuda_params=kasuda_params, 
+            **kwargs
+        )
+
+        # Active source
+        self.active_source = 'air'
+
+    def reset(self):
+        super().reset()
+        self._source_history = np.ones(self.episode_length, dtype=np.float32)
+
+    @property
+    def active_source(self) -> str:
+        """Return the source currently used by the DSHP."""
+        return self._active_source
+    
+    @active_source.setter
+    def active_source(self, source: str):
+        assert source in ['air', 'water'], f'Unknown HP source {source}. Must be either `air` or `water`.'
+        self._active_source = source
+        if hasattr(self, '_source_history'):
+            self._source_history[self.episode_time_step] = 1 if source == 'air' else -1
+
+
+    def get_max_output_power(self, doy: int, outdoor_dry_bulb_temperature: float, max_electric_power: Optional[float], source: Optional[str]=None) -> float:
         """
         Calculate maximum output power from heat pump given `cop`, `available_nominal_power` and `max_electric_power` limitations.
 
@@ -346,17 +410,15 @@ class MultiSourceHeatPump(HeatPump):
         :return: the calculated maximum output power.
         :rtype: float
         """
-        if self._active_source == 'air':
-            outdoor_source_temperature = outdoor_dry_bulb_temperature
-        elif self._active_source == 'water':
-            outdoor_source_temperature = self.kasuda_underground_temperature(doy=doy)
-
+        source = self._active_source if source is None else source
         return super().get_max_output_power(
-            outdoor_dry_bulb_temperature=outdoor_source_temperature,
-            max_electric_power=max_electric_power
+            doy=doy,
+            outdoor_dry_bulb_temperature=outdoor_dry_bulb_temperature,
+            max_electric_power=max_electric_power,
+            source=self._active_source
         )
     
-    def get_input_power(self, output_power: float, doy: int, outdoor_dry_bulb_temperature: float) -> float:
+    def get_input_power(self, output_power: float, doy: int, outdoor_dry_bulb_temperature: float, source: Optional[str]=None) -> float:
         """
         Calculate power needed to meet `output_power` given `cop` limitations.
 
@@ -374,22 +436,10 @@ class MultiSourceHeatPump(HeatPump):
         :return: the calculated input power to supply.
         :rtype: float
         """
-        if self._active_source == 'air':
-            outdoor_source_temperature = outdoor_dry_bulb_temperature
-        elif self._active_source == 'water':
-            outdoor_source_temperature = self.kasuda_underground_temperature(doy=doy)
-
+        source = self._active_source if source is None else source
         return super().get_input_power(
             output_power=output_power,
-            outdoor_dry_bulb_temperature=outdoor_source_temperature
+            doy=doy,
+            outdoor_dry_bulb_temperature=outdoor_dry_bulb_temperature,
+            source=self._active_source        
         )
-    
-    def get_metadata(self) -> Mapping[str, Any]:
-        return {
-            **super().get_metadata(),
-            'tank_depth': self.tank_depth,
-            'soil_aplha': self.soil_alpha,
-            'kasuda_params': {
-                **self.kasuda_params
-            }
-        }

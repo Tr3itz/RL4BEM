@@ -323,7 +323,7 @@ class LivingLabEnv(gym.Env, Environment):
         )
 
     @property
-    def heat_pump(self) -> components.HeatPump:
+    def heat_pump(self) -> components.SingleSourceHeatPump:
         """Heat Pump device for space conditioning."""
         return self._heat_pump
 
@@ -488,13 +488,9 @@ class LivingLabEnv(gym.Env, Environment):
         self._render_step_freq = steps
 
     @heat_pump.setter
-    def heat_pump(self, device: components.HeatPump):
-        assert isinstance(device, components.HeatPump), f"Invalid Heat Pump assignment. Found {type(device)}."
-
-        # Check for multi-source
-        if isinstance(device, components.MultiSourceHeatPump):
-            device.kasuda_params = self.runner.extract_kasuda_parameters()
-
+    def heat_pump(self, device: components.SingleSourceHeatPump):
+        assert isinstance(device, components.SingleSourceHeatPump), f"Invalid Heat Pump assignment. Found {type(device)}."
+        device.kasuda_params = self.runner.extract_kasuda_parameters()
         self._heat_pump = device
 
     @thermal_battery.setter
@@ -761,10 +757,16 @@ class LivingLabEnv(gym.Env, Environment):
                 'thermal_battery_soc': self.thermal_battery_soc[past_t],
                 'underground_temperature': (
                     self.heat_pump.kasuda_underground_temperature(doy=raw_obs['day_of_year'], update=True)
-                    if isinstance(self.heat_pump, components.MultiSourceHeatPump) else 0.0
+                    if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0
                 ),
                 'energy_from_heat_pump': self.energy_from_heat_pump[past_t],
                 'thermal_demand': self._thermal_demand[past_t],
+                'active_source': max(self.heat_pump.source_history[past_t], 0),
+                'cop_air': self.heat_pump.get_cop(source_temperature=raw_obs['outdoor_dry_bulb_temperature']),
+                'cop_water': (
+                    self.heat_pump.get_cop(source_temperature=self.heat_pump.kasuda_underground_temperature(doy=raw_obs['day_of_year']))
+                    if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0 
+                ),
                 'net_electricity_consumption': self._net_electricity_consumption[past_t]
             })
 
@@ -924,12 +926,33 @@ class LivingLabEnv(gym.Env, Environment):
                         min_temp = self.runner.outdoor_dry_bulb_temperature.min()
                         max_temp = self.runner.outdoor_dry_bulb_temperature.max()
                         temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
-                        cop_range = self.heat_pump.get_cop(outdoor_dry_bulb_temperature=temp_range)
+                        cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
                         low[key] = self.heat_pump.nominal_power*np.min(cop_range).item()
                         high[key] = self.heat_pump.nominal_power*np.max(cop_range).item()
 
+                    elif key == 'active_source':
+                        low[key] = 0.0
+                        high[key] = 1.0
+
+                    elif key == 'cop_air':
+                        cop = self.heat_pump.get_cop(
+                            source_temperature=self.runner.outdoor_dry_bulb_temperature
+                        )
+                        low[key] = cop.min()
+                        high[key] = cop.max()
+
+                    elif key == 'cop_water':
+                        if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water':
+                            temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
+                            cop = self.heat_pump.get_cop(source_temperature=temps)
+                            low[key] = cop.min()
+                            high[key] = cop.max()
+                        else:
+                            low[key] = 0.0
+                            high[key] = 1e-6
+
                     elif key == 'underground_temperature':
-                        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+                        if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water':
                             temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
                             low[key] = temps.min()
                             high[key] = temps.max()
