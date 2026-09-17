@@ -3,21 +3,7 @@ from livinglab.utils.wrappers import NormalizedSpaceWrapper
 
 
 def init_env() -> LivingLabEnv:
-    return LivingLabEnv.from_json(
-        config='../config/with_battery/cooling_15min_step.json', 
-        update={'run_period': {
-            'start': {
-                'day': 1,
-                'month': 6,
-                'year': 2025,
-            },
-            'end': {
-                'day': 30,
-                'month': 6,
-                'year': 2025,
-            }
-        }}
-    )
+    return LivingLabEnv.from_json(config='../config/envs/livinglab_cnr_padua.json')
 
 
 def inpect_env():
@@ -65,9 +51,11 @@ def random_agent():
     env = NormalizedSpaceWrapper(env=env)
 
     env.reset()
-    while not env.terminated:
+    done = False
+    while not done:
         action = env.action_space.sample()
-        _, _, _, _, info = env.step(action=action)
+        _, _, terminated, truncated, info = env.step(action=action)
+        done = terminated or truncated
 
     print(f'\n=== RANDOM AGENT RESULTS ===')
     print(f"- Reward: {info['reward']['mean']:.3f}")

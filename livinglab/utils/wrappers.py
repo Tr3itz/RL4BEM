@@ -1,8 +1,9 @@
 import numpy as np
 from gymnasium import spaces
 from gymnasium import Wrapper, ObservationWrapper, ActionWrapper
+from stable_baselines3.common.base_class import BaseAlgorithm
 
-from typing import List
+from typing import Any, List, Dict
 
 from livinglab.envs import LivingLabEnv
 
@@ -65,6 +66,30 @@ class NormalizedObservationWrapper(ObservationWrapper):
         assert isinstance(observations, np.ndarray), f'Input `observations` should be a numpy array. Found {type(observations)}.'
         return self.unwrapped.observations(raw_obs=self.unwrapped.latest_obs, normalize=True)
 
+    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+        """
+        Rollout an evaluation of the wrapped environment episode given a `policy`.
+    
+        Parameters
+        ----------
+        :param policy: Policy to evaluate
+        :type policy: stable_baelines3.common.base_class.BaseAlgorithm
+    
+        Returns
+        ----------
+        :return: `self.env.unwrapped.info` dictionary with evaluation results.
+        :rtype: Dict[str, Any]
+        """
+    
+        # Loop thorugh the environment
+        obs, _ = self.reset()
+        terminated = False
+        while not terminated:
+            action, _ = policy.predict(obs, deterministic=True)
+            obs, _, terminated, _ , info = self.step(action)
+            
+        return info 
+
 
 class NormalizedActionWrapper(ActionWrapper):
     """
@@ -120,6 +145,30 @@ class NormalizedActionWrapper(ActionWrapper):
 
         return transformed_actions
 
+    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+        """
+        Rollout an evaluation of the wrapped environment episode given a `policy`.
+    
+        Parameters
+        ----------
+        :param policy: Policy to evaluate
+        :type policy: stable_baelines3.common.base_class.BaseAlgorithm
+    
+        Returns
+        ----------
+        :return: `info` dictionary with evaluation results.
+        :rtype: Dict[str, Any]
+        """
+    
+        # Loop thorugh the environment
+        obs, _ = self.reset()
+        terminated = False
+        while not terminated:
+            action, _ = policy.predict(obs, deterministic=True)
+            obs, _, terminated, _ , info = self.step(action)
+            
+        return info 
+
 
 class NormalizedSpaceWrapper(Wrapper):
     """
@@ -141,3 +190,27 @@ class NormalizedSpaceWrapper(Wrapper):
         super().__init__(env)
 
         self.env: LivingLabEnv
+
+    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+        """
+        Rollout an evaluation of the wrapped environment episode given a `policy`.
+    
+        Parameters
+        ----------
+        :param policy: Policy to evaluate
+        :type policy: stable_baelines3.common.base_class.BaseAlgorithm
+    
+        Returns
+        ----------
+        :return: `self.env.unwrapped.info` dictionary with evaluation results.
+        :rtype: Dict[str, Any]
+        """
+    
+        # Loop thorugh the environment
+        obs, _ = self.reset()
+        terminated = False
+        while not terminated:
+            action, _ = policy.predict(obs, deterministic=True)
+            obs, _, terminated, _ , info = self.step(action)
+            
+        return info 

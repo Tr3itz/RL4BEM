@@ -23,6 +23,7 @@ class Environment(ABC):
         # Episodic info
         self.episode_length = episode_length
         self.controls_per_hour = controls_per_hour
+        self._episode_counter = -1
 
     @property
     def seed(self) -> int:
@@ -74,6 +75,7 @@ class Environment(ABC):
     def reset(self):
         """Reset the environment to its initial state."""
         self.episode_time_step = 0
+        self._episode_counter += 1
 
 
 class Device(Environment):

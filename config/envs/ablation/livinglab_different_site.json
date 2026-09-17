@@ -9,12 +9,17 @@
     "run_period": {
         "start":{
             "day": 1,
-            "month": 6,
+            "month": 12,
             "year": 2025
         },
         "end":{
-            "day": 30,
-            "month": 6,
+            "day": 31,
+            "month": 12,
+            "year": 2025
+        },
+        "split": {
+            "day": 23,
+            "month": 12,
             "year": 2025
         }
     },
@@ -106,7 +111,7 @@
             "active": true
         },
         "thermal_battery_soc": {
-            "active": false
+            "active": true
         },
         "underground_temperature": {
             "active": true
@@ -120,6 +125,15 @@
         "energy_from_heat_pump": {
             "active": false
         },
+        "active_source": {
+            "active": true
+        },
+        "cop_air": {
+            "active": true
+        },
+        "cop_water": {
+            "active": true
+        },
         "net_electricity_consumption": {
             "active": false
         }
@@ -129,7 +143,7 @@
         "attributes": {
             "nominal_power": 4.12,
             "efficiency": 0.25,
-            "mode": "cooling",
+            "mode": "heating",
             "tank_depth": 10.0,
             "soil_alpha": 0.052,
             "target_temperature": {
@@ -138,11 +152,12 @@
             }
         }
     },
-    "pv_sys_cfgs": {
-        "class": "PVLibSystem",
-        "attributes":{
-            "inverter_efficiency": 0.96,
-            "kw_peak": 2.4
+    "thermal_battery_cfgs": {
+        "class": "ThermalBattery",
+        "attributes": {
+            "capacity": 4.0,
+            "efficiency": 0.95,
+            "loss_coef": 1e-05
         }
     },
     "thermostat_cfgs": {
@@ -153,17 +168,17 @@
                 {
                     "start": 1,
                     "end": 7,
-                    "setpoint": 27.0
+                    "setpoint": 18.0
                 },
                 {
                     "start": 8,
                     "end": 18,
-                    "setpoint": 25.0
+                    "setpoint": 23.0
                 },
                 {
                     "start": 19,
                     "end": 24,
-                    "setpoint": 27.0
+                    "setpoint": 18.0
                 }
             ]
         }

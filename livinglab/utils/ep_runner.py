@@ -24,6 +24,8 @@ class EnergyPlusRunner:
     :type weather_epw: str
     :param out_dir: Directory to store output EnergyPlus simulation results.
     :type out_dir: str
+    :param noise_std: Standard Deviation of the Gaussian noise to introduce into variable readings.
+    :type noise_std: Optional[float]
     """
     def __init__(
             self, 
@@ -33,7 +35,8 @@ class EnergyPlusRunner:
             out_dir: str='.',
             id: Optional[str | int]=None,
             rp_start: Optional[Mapping[str, int]]=None,
-            rp_end: Optional[Mapping[str, int]]=None
+            rp_end: Optional[Mapping[str, int]]=None,
+            noise_std: Optional[float]=None
         ):
         # Link to EnergyPlus API
         self.ep_path = ep_path
@@ -59,6 +62,9 @@ class EnergyPlusRunner:
         # Run period
         self._set_run_period(rp_start=rp_start, rp_end=rp_end)
         self._simulation_length = UtilsFunctions.run_period_in_hours(start=self._rp_start, end=self._rp_end)
+
+        # Gaussian noise
+        self.noise_std = noise_std
 
         # Synchronization queues
         self.obs_queue = queue.Queue(maxsize=1)
@@ -92,11 +98,26 @@ class EnergyPlusRunner:
     def run_period(self) -> Tuple[Dict[str, int]]:
         """Simulation period start/end."""
         return self._rp_start, self._rp_end
+
+    @property
+    def noise_std(self) -> float:
+        """Standard deviation of the gaussian noise to introduce into variable readings."""
+        return self._noise_std
+
+    @property
+    def rng(self) -> np.random.Generator:
+        """Noise randomization source."""
+        return getattr(self, '_rng', np.random)
     
     @property
     def simulation_length(self) -> int:
         """Simulation length in hours."""
         return self._simulation_length
+
+    @property
+    def simulation_steps(self) -> int:
+        """Total number of simulation steps EnergyPlus performs."""
+        return self._simulation_length*self.timesteps_per_hour + 1
 
     @property
     def out_dir(self) -> str:
@@ -110,7 +131,7 @@ class EnergyPlusRunner:
 
     @property
     def var_handles(self) -> Optional[Dict[str, int]]:
-        return self._var_handles
+        return getattr(self, '_var_handles', None)
 
     @property
     def actuator_handle(self) -> Optional[int]:
@@ -199,15 +220,24 @@ class EnergyPlusRunner:
         assert os.path.exists(path), f"Invalid path to weather EPW file {path}."
         self._weather_epw = path
 
+    @noise_std.setter
+    def noise_std(self, val: Optional[float]):
+        self._noise_std = 0.0 if val is None else val
+
+    @rng.setter
+    def rng(self, generator: np.random.Generator):
+        self._rng = generator
+
     @out_dir.setter
     def out_dir(self, path: str):
         self._out_dir = os.path.join(path, f'ep_output_{self._id}')
         os.makedirs(self._out_dir, exist_ok=True)
 
     @var_handles.setter
-    def var_handles(self, handles: Dict[str, int]):
-        assert len(handles) > 0, "No output variables provided."
-        assert all(i >= 0 for i in handles.values()), f"No handles found for output variables: {[k for k, v in handles.items() if v < 0]}"
+    def var_handles(self, handles: Optional[Dict[str, int]]):
+        if handles is not None:
+            assert len(handles) > 0, "No output variables provided."
+            assert all(i >= 0 for i in handles.values()), f"No handles found for output variables: {[k for k, v in handles.items() if v < 0]}"
         self._var_handles = handles
 
     @actuator_handle.setter
@@ -217,17 +247,15 @@ class EnergyPlusRunner:
 
     @simulation_time_step.setter
     def simulation_time_step(self, ts: int):
-        assert 0 <= ts <= self.simulation_length*self.timesteps_per_hour, f"Invalid simulation time step {ts}. Must be in [0, {self.simulation_length*self.timesteps_per_hour}]."
+        assert 0 <= ts < self.simulation_steps, f"Invalid simulation time step {ts}. Must be in [0, {self.simulation_steps})."
         self._simulation_time_step = ts
 
     @simulation_started.setter
     def simulation_started(self, flag: bool):
-        assert self.simulation_started != flag, f"Invalid flag assignment: self._simulation_started={self.simulation_started} == flag={flag}."
         self._simulation_started = flag
 
     @simulation_ended.setter
     def simulation_ended(self, flag: bool):
-        assert self.simulation_ended != flag, f"Invalid flag assignment: self._simulation_ended={self.simulation_ended} == flag={flag}."
         self._simulation_ended = flag
 
     def start(self):
@@ -236,7 +264,7 @@ class EnergyPlusRunner:
         self.simulation_time_step = 0
 
         # Reset variable history
-        arr_len = self.simulation_length*self.timesteps_per_hour + 1
+        arr_len = self.simulation_steps
         self._indoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
         self._indoor_relative_humidity = np.zeros(arr_len, dtype=np.float32)
         self._outdoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
@@ -245,6 +273,10 @@ class EnergyPlusRunner:
         self._dni = np.zeros(arr_len, dtype=np.float32)
         self._dhi = np.zeros(arr_len, dtype=np.float32)
         self._ghi = np.zeros(arr_len, dtype=np.float32)
+
+        # Reset simulation flags
+        self._simulation_started = False
+        self._simulation_ended = False
 
         # Start EP background thread 
         self.ep_thread = threading.Thread(target=self._run_ep, daemon=True)
@@ -268,11 +300,7 @@ class EnergyPlusRunner:
         with self.action_queue.mutex:
             self.action_queue.queue.clear()
 
-        # Reset simulation variables
-        self.simulation_started = False
-        self.simulation_ended = False
-
-    def get_variable_value(self, handle_key: str) -> float:
+    def get_variable_value(self, handle_key: str, noise: bool=False) -> float:
         """
         Get the value of an output variable at the current `EnergyPlusRunner.simulation_time_step`.
 
@@ -280,15 +308,18 @@ class EnergyPlusRunner:
         ----------
         :param handle_key: Observation name associated to the handle to query.
         :type handle_key: str
+        :param noise: Whether to introudce white noise in the variable reading.
+        :type noise: bool
 
         Returns
         ----------
         :return: the current value of the observation. 
         :rtype: float
         """
-        handle = self._var_handles.get(handle_key, None)
+        handle = self.var_handles.get(handle_key, None)
         assert handle is not None, f"Invalid variable name `{handle_key}`."
-        return self.api.exchange.get_variable_value(self.state, handle)
+        value = self.api.exchange.get_variable_value(self.state, handle) 
+        return value if not noise else value + self.rng.normal(scale=self._noise_std)
 
     def extract_kasuda_parameters(self) -> Mapping[str, Union[int, float]]:
         """
@@ -427,18 +458,18 @@ class EnergyPlusRunner:
         assert state is not None, "Cannot query EnergyPlus without state."
 
         # Global Horizontal Irradiance
-        dni = max(0.0, self.get_variable_value(handle_key='direct_normal_irradiance'))
-        dhi = max(0.0, self.get_variable_value(handle_key='diffuse_horizontal_irradiance'))
-        solar_alt = max(0.0, self.get_variable_value(handle_key='solar_altitude'))
+        dni = max(0.0, self.get_variable_value(handle_key='direct_normal_irradiance', noise=True))
+        dhi = max(0.0, self.get_variable_value(handle_key='diffuse_horizontal_irradiance', noise=True))
+        solar_alt = max(0.0, self.get_variable_value(handle_key='solar_altitude', noise=True))
         ghi = dhi + (dni * np.sin(np.radians(solar_alt)))
 
         # Update variables history
         time_step = self._simulation_time_step
-        self._indoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='indoor_dry_bulb_temperature')
-        self._indoor_relative_humidity[time_step] = self.get_variable_value(handle_key='indoor_relative_humidity')
-        self._outdoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='outdoor_dry_bulb_temperature')
-        self._outdoor_relative_humidity[time_step] = self.get_variable_value(handle_key='outdoor_relative_humidity')
-        self._wind_speed[time_step] = self.get_variable_value(handle_key='wind_speed')
+        self._indoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='indoor_dry_bulb_temperature', noise=True)
+        self._indoor_relative_humidity[time_step] = self.get_variable_value(handle_key='indoor_relative_humidity', noise=True)
+        self._outdoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='outdoor_dry_bulb_temperature', noise=True)
+        self._outdoor_relative_humidity[time_step] = self.get_variable_value(handle_key='outdoor_relative_humidity', noise=True)
+        self._wind_speed[time_step] = self.get_variable_value(handle_key='wind_speed', noise=True)
         self._dni[time_step] = dni
         self._dhi[time_step] = dhi
         self._ghi[time_step] = ghi
@@ -472,6 +503,7 @@ class EnergyPlusRunner:
         )
 
         # Start EnergyPlus simulation
+        self._simulation_started = True
         args = [
             '-d', self._out_dir,
             '-w', self._weather_epw,
@@ -480,15 +512,14 @@ class EnergyPlusRunner:
         self.api.runtime.run_energyplus(self.state, args)
 
         # End of simulation
-        self.simulation_ended = True
+        self._simulation_ended = True
         final_obs = self._get_observations_data()
         self.obs_queue.put(final_obs)
 
     def _timestep_callback(self, state: Any):
         if not self.api.exchange.warmup_flag(state):
-            if not self.simulation_started:
+            if self.var_handles is None:
                 self._register_handles(state)
-                self.simulation_started = True
 
             # Query the current state of the building
             obs = self._get_observations_data(state)

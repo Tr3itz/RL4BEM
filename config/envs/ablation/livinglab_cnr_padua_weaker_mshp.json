@@ -5,7 +5,7 @@
         "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
         "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
     },
-    "controls_per_hour": 2,
+    "controls_per_hour": 1,
     "run_period": {
         "start":{
             "day": 1,
@@ -16,11 +16,16 @@
             "day": 31,
             "month": 12,
             "year": 2025
+        },
+        "split": {
+            "day": 23,
+            "month": 12,
+            "year": 2025
         }
     },
     "observations_metadata": {
         "minute": {
-            "active": true,
+            "active": false,
             "periodic": true,
             "normalization_metadata":{
                 "min": 1,
@@ -120,6 +125,15 @@
         "energy_from_heat_pump": {
             "active": false
         },
+        "active_source": {
+            "active": true
+        },
+        "cop_air": {
+            "active": true
+        },
+        "cop_water": {
+            "active": true
+        },
         "net_electricity_consumption": {
             "active": false
         }
@@ -127,8 +141,8 @@
     "heat_pump_cfgs": {
         "class": "MultiSourceHeatPump",
         "attributes": {
-            "nominal_power": 4.12,
-            "efficiency": 0.25,
+            "nominal_power": 2.56,
+            "efficiency": 0.29,
             "mode": "heating",
             "tank_depth": 10.0,
             "soil_alpha": 0.052,
@@ -144,13 +158,6 @@
             "capacity": 4.0,
             "efficiency": 0.95,
             "loss_coef": 1e-05
-        }
-    },
-    "pv_sys_cfgs": {
-        "class": "PVLibSystem",
-        "attributes":{
-            "inverter_efficiency": 0.96,
-            "kw_peak": 2.4
         }
     },
     "thermostat_cfgs": {
