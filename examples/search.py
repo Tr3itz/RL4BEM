@@ -22,7 +22,7 @@ def parse_arguments() -> argparse.Namespace:
 
     # LivingLabEnv
     parser.add_argument('--study_name', type=str, nargs='?')
-    parser.add_argument('--env_cfgs', type=str, default='../config/train/with_battery/heating_1hr_step.json', help="Path to JSON configuration file")
+    parser.add_argument('--env_cfgs', type=str, default='../config/envs/livinglab_cnr_padua.json', help="Path to JSON configuration file")
 
     # RL
     parser.add_argument('--seed', type=int, default=42)

@@ -3,7 +3,7 @@ from livinglab.utils.wrappers import NormalizedSpaceWrapper
 
 
 def init_env() -> LivingLabEnv:
-    return LivingLabEnv.from_json(config='../config/train/with_battery/heating_1hr_step.json')
+    return LivingLabEnv.from_json(config='../config/envs/livinglab_cnr_padua.json')
 
 
 def inpect_env():
