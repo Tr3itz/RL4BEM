@@ -949,10 +949,30 @@ class LivingLabEnv(gym.Env, Environment):
                         high[key] = self.runner.ghi.max()
 
                     elif key == 'thermal_demand':
-                        min_temp = self.runner.outdoor_dry_bulb_temperature.min()
-                        max_temp = self.runner.outdoor_dry_bulb_temperature.max()
-                        temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
-                        cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
+                        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+                            water_temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
+                            air_min_temp = self.runner.outdoor_dry_bulb_temperature.min()
+                            air_max_temp = self.runner.outdoor_dry_bulb_temperature.max()
+                            water_min_temp = water_temps.min()
+                            water_max_temp = water_temps.max()
+
+                            air_temp_range = np.arange(air_min_temp, air_max_temp, step=0.1, dtype=np.float32)
+                            water_temp_range = np.arange(water_min_temp, water_max_temp, step=0.1, dtype=np.float32)
+                            air_cop_range = self.heat_pump.get_cop(source_temperature=air_temp_range)
+                            water_cop_range = self.heat_pump.get_cop(source_temperature=water_temp_range)
+                            cop_range = np.max([air_cop_range, water_cop_range], axis=0)
+                        elif self.heat_pump.source == 'water':
+                            temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
+                            min_temp = temps.min()
+                            max_temp = temps.max()
+                            temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
+                            cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
+                        else:
+                            min_temp = self.runner.outdoor_dry_bulb_temperature.min()
+                            max_temp = self.runner.outdoor_dry_bulb_temperature.max()
+                            temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
+                            cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
+
                         low[key] = 0.0
                         high[key] = self.heat_pump.nominal_power*self.wh_conversion_ratio*np.max(cop_range).item()
 
