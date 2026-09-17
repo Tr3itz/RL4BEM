@@ -88,6 +88,11 @@ class ThermalBattery(Device):
     def energy_balance(self) -> np.ndarray:
         """Evolution of the (dis)charged energy by/to the battery within a simulation episode [kWh]."""
         return self._energy_balance
+
+    @property
+    def equivalent_electrical_energy(self) -> np.ndarray:
+        """Equivalent electrical energy (dis)charged by/to the battery within a simulation episode [kWh]."""
+        return self._equivalent_electrical_energy
         
     @property
     def round_trip_efficiency(self) -> float:
@@ -167,6 +172,7 @@ class ThermalBattery(Device):
         self._soc = np.zeros(self.episode_length, dtype=np.float32)
         self._soc[0] = self.initial_soc
         self._energy_balance = np.zeros(self.episode_length, dtype=np.float32)
+        self._equivalent_electrical_energy = np.zeros(self.episode_length, dtype=np.float32)
 
     def get_metadata(self) -> Mapping[str, Any]:
         return {

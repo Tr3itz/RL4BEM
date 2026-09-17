@@ -77,11 +77,12 @@ class NetElectricityCostPenalty(RewardFunction):
 
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
 
-        # Electricity consumption
-        c = observations['net_electricity_consumption_cost']
-            
-        reward = -max(0.0, c)
-        return reward
+        c = observations['electricity_pricing']
+        hp_consumption = observations['energy_from_heat_pump']
+        battery_electrical_energy = observations['battery_electrical_energy']
+
+        reward = c * (np.sign(battery_electrical_energy)*(hp_consumption - battery_electrical_energy))
+        return -reward
 
 
 class CoPRewardFunction(RewardFunction):

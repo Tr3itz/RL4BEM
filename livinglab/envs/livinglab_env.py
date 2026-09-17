@@ -607,11 +607,10 @@ class LivingLabEnv(gym.Env, Environment):
         # Update internal variables
         self._indoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['indoor_dry_bulb_temperature']
         self._outdoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['outdoor_dry_bulb_temperature']
-        consumption = self.energy_from_heat_pump[self.episode_time_step]
         if self._pv_system is not None:
-           consumption = max(
+           self._net_electricity_consumption[self.episode_time_step] = max(
                0.0,
-               consumption - self.pv_system.get_solar_generation(
+               self._net_electricity_consumption[self.episode_time_step] - self.pv_system.get_solar_generation(
                     hour=self._latest_obs['hour'],
                     dom=self._latest_obs['day_of_month'],
                     month=self._latest_obs['month'],
@@ -625,8 +624,7 @@ class LivingLabEnv(gym.Env, Environment):
                     longitude=self.runner.longitude
                 )
             )
-        self._net_electricity_consumption[self.episode_time_step] = consumption
-        self._net_electricity_consumption_cost[self.episode_time_step] = consumption*self.pricing.electricity_pricing[self.episode_time_step]
+        self._net_electricity_consumption_cost[self.episode_time_step] = self._net_electricity_consumption[self.episode_time_step]*self.pricing.electricity_pricing[self.episode_time_step]
 
         # Advance to the next timestep
         self._next_time_step()
@@ -792,6 +790,7 @@ class LivingLabEnv(gym.Env, Environment):
             'thermal_battery_soc': self.thermal_battery_soc[past_t],
             'energy_from_heat_pump': self.energy_from_heat_pump[past_t],
             'energy_from_battery': self.energy_from_battery[past_t],
+            'battery_electrical_energy': self.thermal_battery.equivalent_electrical_energy[past_t],
             'net_electricity_consumption': self._net_electricity_consumption[past_t],
             'net_electricity_consumption_cost': self._net_electricity_consumption_cost[past_t]
         })
@@ -1015,6 +1014,11 @@ class LivingLabEnv(gym.Env, Environment):
                         low[key] = -self.thermal_battery.capacity
                         high[key] = self.thermal_battery.capacity
 
+                    elif key == 'battery_electrical_energy':
+                        assert self.thermal_battery is not None, "`battery_electrical_energy` is active, but no battery device has been defined."
+                        low[key] = -self.thermal_battery.capacity
+                        high[key] = self.thermal_battery.capacity
+
                     elif key == 'thermal_battery_soc':
                         assert self.thermal_battery is not None, "`thermal_battery_soc` is active, but no battery device has been defined."
                         low[key] = 0.0
@@ -1151,6 +1155,7 @@ class LivingLabEnv(gym.Env, Environment):
 
         # Update
         self.heat_pump.update_electricity_consumption(electricity_consumption)
+        self.net_electricity_consumption[self.episode_time_step] += self.energy_from_heat_pump[self.episode_time_step]
 
     def update_thermal_battery(self, thermal_battery_action: float):
         """
@@ -1161,7 +1166,7 @@ class LivingLabEnv(gym.Env, Environment):
         :param thermal_battery_action: fraction of the Thermal Battery `capacity` to charge\discharge.
         :type thermal_battery_action: float
         """
-        energy = thermal_battery_action * self.thermal_battery.capacity
+        energy = thermal_battery_action * self.thermal_battery.capacity * self.wh_conversion_ratio
         temperature = self._latest_obs['outdoor_dry_bulb_temperature']
         doy=self._latest_obs['day_of_year']
 
@@ -1176,12 +1181,14 @@ class LivingLabEnv(gym.Env, Environment):
             energy = max(energy, -demand)
 
         # Update the battery status
-        self.thermal_battery.charge(energy*self.wh_conversion_ratio)
+        self.thermal_battery.charge(energy)
 
         # Compute the required electricity to charge the battery
-        charged_energy = max(self.energy_from_battery[self.episode_time_step], 0.0)
+        # charged_energy = max(self.energy_from_battery[self.episode_time_step], 0.0)
+        charged_energy = self.energy_from_battery[self.episode_time_step]
         electricity_consumption = self.heat_pump.get_input_power(output_power=charged_energy, doy=doy, outdoor_dry_bulb_temperature=temperature)
-        self.heat_pump.update_electricity_consumption(electricity_consumption)
+        self.thermal_battery.equivalent_electrical_energy[self.episode_time_step] = electricity_consumption
+        self.net_electricity_consumption[self.episode_time_step] += max(electricity_consumption, 0.0)
 
     def get_kpis(self) -> Dict[str, float]:
         """
