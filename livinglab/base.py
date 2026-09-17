@@ -38,7 +38,8 @@ class Environment(ABC):
     @property
     def episode_time_step(self):
         """Current simulation episode time step."""
-        return self._episode_time_step
+        time_step = self._episode_time_step if self._episode_time_step < self._episode_length else self. _episode_time_step-1
+        return time_step
 
     @property
     def controls_per_hour(self) -> int:
