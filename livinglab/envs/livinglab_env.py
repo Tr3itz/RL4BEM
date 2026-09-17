@@ -960,21 +960,23 @@ class LivingLabEnv(gym.Env, Environment):
                             water_temp_range = np.arange(water_min_temp, water_max_temp, step=0.1, dtype=np.float32)
                             air_cop_range = self.heat_pump.get_cop(source_temperature=air_temp_range)
                             water_cop_range = self.heat_pump.get_cop(source_temperature=water_temp_range)
-                            cop_range = np.max([air_cop_range, water_cop_range], axis=0)
+                            max_cop = max(air_cop_range.max(), water_cop_range.max())
                         elif self.heat_pump.source == 'water':
                             temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
                             min_temp = temps.min()
                             max_temp = temps.max()
                             temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
                             cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
+                            max_cop = cop_range.max().item()
                         else:
                             min_temp = self.runner.outdoor_dry_bulb_temperature.min()
                             max_temp = self.runner.outdoor_dry_bulb_temperature.max()
                             temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
                             cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
+                            max_cop = cop_range.max().item()
 
                         low[key] = 0.0
-                        high[key] = self.heat_pump.nominal_power*self.wh_conversion_ratio*np.max(cop_range).item()
+                        high[key] = self.heat_pump.nominal_power*self.wh_conversion_ratio*max_cop
 
                     elif key == 'active_source':
                         low[key] = 0.0

@@ -222,7 +222,7 @@
     "pricing": "/pricing/ITA_PUN_2025_kWh.csv",
     "periodic_normalization": true,
     "reward_fn": {
-        "class": "ComposedRewardFunction",
+        "class": "ComposeRewardFunction",
         "functions": [
                 {"class": "OccupantAwareComfortRewardFunction"},
                 {"class": "NetElectricityCostPenalty"}
