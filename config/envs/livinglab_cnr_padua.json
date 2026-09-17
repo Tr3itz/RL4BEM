@@ -223,9 +223,11 @@
     "periodic_normalization": true,
     "reward_fn": {
         "class": "ComposeRewardFunction",
-        "functions": [
+        "attributes": {
+            "functions": [
                 {"class": "OccupantAwareComfortRewardFunction"},
                 {"class": "NetElectricityCostPenalty"}
-        ]
+            ]
+        }
     }
 }
