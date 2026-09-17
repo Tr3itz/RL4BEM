@@ -352,7 +352,7 @@ class KPIFunctions:
         )
     
     @staticmethod
-    def cost(cost: Union[np.ndarray, List[float]]) -> np.ndarray:
+    def cost(cost: Union[np.ndarray, List[float]], window: int=1) -> np.ndarray:
         """
         Copmute the rolling sum of monetary costs/earnings due to importing/exporting electricity consumption.
 
@@ -360,6 +360,8 @@ class KPIFunctions:
         ----------
         :param cost: Monetary costs time series.
         :type cost: Union[np.ndarray, List[float]]
+        :param window: Period window to compute statistics (default is 1 - hourly window)
+        :type window: int
             
         Returns
         ----------
@@ -372,10 +374,16 @@ class KPIFunctions:
         of electical energy to the grid.
         """
 
-        data = pd.DataFrame({'cost':np.asarray(cost, dtype=np.float32)})
-        data['cost'] = data['cost'].rolling(window=data.shape[0],min_periods=1).sum()
-        
-        return data['cost'].to_numpy(dtype=np.float32)
+        # Reshape w.r.t. window size
+        N = len(cost)
+        cost = cost.reshape(N // window, window)
+
+        # Compute statistics
+        tot_electricity_consumption = cost.sum(axis=1)       
+        return (
+            tot_electricity_consumption.sum(dtype=cost.dtype),
+            tot_electricity_consumption.mean(dtype=cost.dtype)
+        )
     
     @staticmethod
     def carbon_emissions(carbon_emissions: Union[np.ndarray, List[float]]) -> np.ndarray:
@@ -400,7 +408,12 @@ class KPIFunctions:
         return data['carbon_emissions'].to_numpy(dtype=np.float32)
     
     @staticmethod
-    def discomfort(indoor_dry_bulb_temperature: Union[np.ndarray, List[float]], indoor_dry_bulb_setpoint: Union[np.ndarray, List[float]], comfort_band: Union[float, np.ndarray, List[float]]) -> Tuple[np.ndarray]:        
+    def discomfort(
+        indoor_dry_bulb_temperature: Union[np.ndarray, List[float]], 
+        occupant_count: Union[np.ndarray, List[float]],
+        indoor_dry_bulb_setpoint: Union[np.ndarray, List[float]], 
+        comfort_band: Union[float, np.ndarray, List[float]]
+    ) -> Tuple[np.ndarray]:        
         """
         Compute the rolling discomfort percentage and minimum, maximum and average temperature delta.
 
@@ -417,6 +430,7 @@ class KPIFunctions:
         # Prepare data
         data = pd.DataFrame({
             'indoor_dry_bulb_temperature': np.asarray(indoor_dry_bulb_temperature, dtype=np.float32),
+            'occupant_count': np.asarray(occupant_count, dtype=np.float32),
             'indoor_dry_bulb_setpoint': np.asarray(indoor_dry_bulb_setpoint, dtype=np.float32),
             'comfort_band': comfort_band
         })
@@ -426,10 +440,13 @@ class KPIFunctions:
         data['hot_temperature_delta'] = data['indoor_dry_bulb_temperature'] - data['indoor_dry_bulb_setpoint']
         data['cold_temperature_delta'] = data['indoor_dry_bulb_setpoint'] - data['indoor_dry_bulb_temperature']
 
+        # Focus in occupied timesteps
+        data.loc[data['occupant_count'] == 0.0, ['temperature_delta', 'hot_temperature_delta', 'cold_temperature_delta']] = 0.0
+
         # Compute discomfort over occupied scenarios
         data['discomfort'] = 0
         data.loc[data['temperature_delta'] > data['comfort_band'], 'discomfort'] = 1
-        data['discomfort'] = data['discomfort'].rolling(window=data.shape[0],min_periods=1).sum()/data.shape[0]
+        data['discomfort'] = data['discomfort'].rolling(window=data.shape[0],min_periods=1).sum() / data.loc[data['occupant_count'] > 0.0].shape[0]
 
         # Hot/cold temperature deltas
         data.loc[data['hot_temperature_delta'] <= 0.0, 'hot_temperature_delta'] = 0.0
