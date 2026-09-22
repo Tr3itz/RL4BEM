@@ -6,6 +6,7 @@ import os
 import wandb
 import argparse
 import warnings; warnings.filterwarnings('ignore')
+from tabulate import tabulate
 
 # LivingLab imports
 import utils
@@ -64,7 +65,7 @@ def eval(args: argparse.Namespace):
         run = wandb.init(
             project=args.project,
             entity=args.entity,
-            name=args.name,
+            name=f'{args.name}_seed{args.seed}',
             group=args.group
         )
 
@@ -81,7 +82,10 @@ def eval(args: argparse.Namespace):
         table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])           
         wandb_log.update({f'KPIs/{key}': v})
 
-    # 6. (Optional) Log results on wandb
+    # 5. Log to terminal
+    print(tabulate(table, headers=['KPI', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
+
+    # 7. (Optional) Log results on wandb
     if args.wandb:
         wandb.log(data=wandb_log, step=0)
         run.finish()
