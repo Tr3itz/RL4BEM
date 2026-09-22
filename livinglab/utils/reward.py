@@ -75,13 +75,21 @@ class NetElectricityCostPenalty(RewardFunction):
     def __init__(self, env_metadata: Mapping[str, Any]):
         super().__init__(env_metadata)
 
+        # Keep track of the previous price
+        self.pricing_prev_t = 0.0
+
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
 
-        c = observations['electricity_pricing']
-        hp_consumption = observations['energy_from_heat_pump']
-        battery_electrical_energy = observations['battery_electrical_energy']
+        # Data
+        pricing_cur_t = observations['electricity_pricing']
+        energy_from_battery = observations['energy_from_battery']
 
-        reward = c * (np.sign(battery_electrical_energy)*(hp_consumption - battery_electrical_energy))
+        # Calculation
+        pricing_delta = pricing_cur_t - self.pricing_prev_t
+        reward = pricing_delta * energy_from_battery
+
+        self.pricing_prev_t =  pricing_cur_t
+
         return -reward
 
 
