@@ -227,7 +227,8 @@
             "functions": [
                 {"class": "OccupantAwareComfortRewardFunction"},
                 {"class": "NetElectricityCostPenalty"}
-            ]
+            ],
+            "coefficients": [1.0, 1000.0]
         }
     }
 }

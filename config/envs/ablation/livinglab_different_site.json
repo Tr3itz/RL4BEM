@@ -2,8 +2,8 @@
     "seed": 42,
     "ep_kwargs": {
         "ep_path": "/opt/EnergyPlusV25-2-0",
-        "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
-        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
+        "building_idf": "/buildings/LivingLabRomeEnvelopeV1.idf",
+        "weather_epw": "/weather/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025.epw"
     },
     "controls_per_hour": 1,
     "run_period": {
@@ -36,8 +36,8 @@
             "active": true,
             "periodic": true,
             "normalization_metadata": {
-                "min": 1,
-                "max": 24
+                "min": 0,
+                "max": 23
             }
         },
         "day_of_week": {
@@ -104,38 +104,47 @@
         "global_horizontal_irradiance": {
             "active": false
         },
+        "occupant_count": {
+            "active": true
+        },
         "indoor_dry_bulb_temperature_setpoint": {
             "active": true
         },
         "comfort_band": {
             "active": true
         },
-        "thermal_battery_soc": {
-            "active": true
-        },
         "underground_temperature": {
             "active": true
         },
-        "energy_from_battery": {
+        "cop_air": {
             "active": false
         },
-        "thermal_demand": {
+        "cop_water": {
+            "active": false
+        },
+        "electricity_pricing": {
             "active": true
-        },
-        "energy_from_heat_pump": {
-            "active": false
         },
         "active_source": {
             "active": true
         },
-        "cop_air": {
+        "thermal_demand": {
             "active": true
         },
-        "cop_water": {
+        "thermal_battery_soc": {
+            "active": true
+        },
+        "energy_from_heat_pump": {
+            "active": true
+        },
+        "energy_from_battery": {
             "active": true
         },
         "net_electricity_consumption": {
             "active": false
+        },
+        "net_electricity_consumption_cost": {
+            "active": true
         }
     },
     "heat_pump_cfgs": {
@@ -161,30 +170,65 @@
         }
     },
     "thermostat_cfgs": {
-        "class": "SimpleThermostat",
+        "class": "ThermostatAndOccupancy",
         "attributes": {
             "comfort_band": 2.0,
             "schedule_metadata": [
                 {
                     "start": 1,
                     "end": 7,
-                    "setpoint": 18.0
+                    "setpoint": 16.0,
+                    "occupant_count": 0
                 },
                 {
                     "start": 8,
-                    "end": 18,
-                    "setpoint": 23.0
+                    "end": 12,
+                    "setpoint": 21.0,
+                    "occupant_count": 1
                 },
                 {
-                    "start": 19,
+                    "start": 13,
+                    "end": 14,
+                    "setpoint": 21.0,
+                    "occupant_count": 2
+                },
+                {
+                    "start": 15,
+                    "end": 16,
+                    "setpoint": 16.0,
+                    "occupant_count": 1
+                }, 
+                {
+                    "start": 17,
+                    "end": 20,
+                    "setpoint": 21.0,
+                    "occupant_count": 1
+                },
+                {
+                    "start": 21,
+                    "end": 22,
+                    "setpoint": 16.0,
+                    "occupant_count": 2
+                },
+                {
+                    "start": 23,
                     "end": 24,
-                    "setpoint": 18.0
+                    "setpoint": 16.0,
+                    "occupant_count": 0
                 }
             ]
         }
     },
+    "pricing": "/pricing/ITA_PUN_2025_kWh.csv",
     "periodic_normalization": true,
     "reward_fn": {
-        "class": "ComfortRewardFunction"
+        "class": "ComposeRewardFunction",
+        "attributes": {
+            "functions": [
+                {"class": "OccupantAwareComfortRewardFunction"},
+                {"class": "NetElectricityCostPenalty"}
+            ],
+            "coefficients": [1.0, 1000.0]
+        }
     }
 }
