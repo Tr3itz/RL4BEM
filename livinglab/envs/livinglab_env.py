@@ -5,6 +5,7 @@ import gymnasium as gym
 from gymnasium import spaces
 from stable_baselines3.common.base_class import BaseAlgorithm
 from matplotlib import pyplot as plt
+from matplotlib import gridspec
 from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, Callable
 from typing_extensions import Self
 
@@ -664,34 +665,66 @@ class LivingLabEnv(gym.Env, Environment):
         return info
 
     def render(self):
-        fig1 = plt.figure(figsize=[20,10])
-
         # Figure window
-        min_t = max(0, self.episode_time_step - self.render_step_freq//2)
-        max_t = min(self.episode_length, self.episode_time_step + self.render_step_freq//2)
-        min_t = min_t if max_t < self.episode_length else min_t - self.render_step_freq//2
-        max_t = max_t if min_t > 0 else max_t + self.render_step_freq//2 
+        min_t = max(0, self.episode_time_step - self.render_step_freq)
+        max_t = min(self.episode_length, self.episode_time_step)
         window = max_t - min_t
 
-        # Indoor state
-        ax = fig1.add_subplot(2,1,1)
-        UtilsFunctions.render_indoor_state(
-            ax=ax, 
-            indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
-            indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
-            comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
-            outdoor_dry_bulb_temperature=self._outdoor_dry_bulb_temperature[min_t:self.episode_time_step],
-            time_steps=window
-        )
-        
-        # Thermal demand and Battery energy balance
-        bx = fig1.add_subplot(2,1,2)
-        UtilsFunctions.render_device_control(
-            ax=bx,
-            thermal_demand=self._thermal_demand[min_t:self.episode_time_step],
-            energy_from_battery=self.energy_from_battery[min_t:self.episode_time_step],
-            time_steps=window
-        )
+        # Indoor State
+        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+            fig1 = plt.figure(figsize=[10,13])
+            gs = gridspec.GridSpec(3, 1, height_ratios=[2, 2, 1])
+
+            # Indoor dry-bulb temperature and setpoint
+            ax = fig1.add_subplot(gs[0])
+            UtilsFunctions.render_indoor_state(
+                ax=ax, 
+                indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
+                indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
+                comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
+                occupant_count=self.thermostat.occupancy[min_t:self.episode_time_step],
+                time_steps=window
+            )
+                    
+            # Thermal demand and Battery energy balance
+            bx = fig1.add_subplot(gs[1])
+            UtilsFunctions.render_device_control(
+                ax=bx,
+                thermal_demand=self._thermal_demand[min_t:self.episode_time_step],
+                energy_from_battery=self.energy_from_battery[min_t:self.episode_time_step],
+                time_steps=window
+            )
+
+
+            # MSHP source history
+            cx = fig1.add_subplot(gs[2])
+            UtilsFunctions.render_mshp_control(
+                ax=cx,
+                mshp_signal=self.heat_pump.source_history[min_t:self.episode_time_step],
+                time_steps=window
+            )
+        else:
+            fig1 = plt.figure(figsize=[10, 10])
+
+            # Indoor dry-bulb temperature and setpoint
+            ax = fig1.add_subplot(2,1,1)
+            UtilsFunctions.render_indoor_state(
+                ax=ax, 
+                indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
+                indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
+                comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
+                occupant_count=self.thermostat.occupancy[min_t:self.episode_time_step],
+                time_steps=window
+            )
+            
+            # Thermal demand and Battery energy balance
+            bx = fig1.add_subplot(2,1,2)
+            UtilsFunctions.render_device_control(
+                ax=bx,
+                thermal_demand=self._thermal_demand[min_t:self.episode_time_step],
+                energy_from_battery=self.energy_from_battery[min_t:self.episode_time_step],
+                time_steps=window
+            )
 
         # Save the figure
         dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}', 'indoor_state')
@@ -712,29 +745,6 @@ class LivingLabEnv(gym.Env, Environment):
         os.makedirs(dir, exist_ok=True)
         fig2.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
         plt.close(fig=fig2)
-
-        # Plot the usage of the MSHP
-        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
-            fig3 = plt.figure(figsize=[20,10])
-            mshp_signal = self.energy_from_heat_pump*self.controls_per_hour / self.heat_pump.nominal_power
-            mshp_signal *= self.heat_pump.source_history
-
-            ax = fig3.add_subplot(2,1,1)
-            bx = fig3.add_subplot(2,1,2)
-            UtilsFunctions.render_mshp_control(
-                ax=ax,
-                bx=bx,
-                mshp_signal=mshp_signal[min_t:self.episode_time_step],
-                outdoor_dry_bulb_temperature=self._outdoor_dry_bulb_temperature[min_t:self.episode_time_step],
-                underground_temperature=self.heat_pump.underground_temperature[min_t:self.episode_time_step],
-                time_steps=window
-            )
-
-            # Save the figure
-            dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}', 'mshp_usage')
-            os.makedirs(dir, exist_ok=True)
-            fig3.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
-            plt.close(fig=fig3)
 
 
     def close(self):
@@ -1306,6 +1316,16 @@ class LivingLabEnv(gym.Env, Environment):
         kpis['tot_energy_from_battery'] = tot_energy_from_battery
         kpis['avg_hourly_energy_from_battery'] = avg_hourly_energy_from_battery
         kpis['avg_daily_energy_from_battery'] = avg_daily_energy_from_battery
+
+        # Source utilization
+        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+            air_frac, water_frac = KPIFunctions.source_utilization(
+                thermal_demand=self._thermal_demand[start_t: end_t],
+                energy_balance=self.energy_from_battery[start_t: end_t],
+                source_history=self.heat_pump.source_history[start_t: end_t]
+            )
+            kpis['air_energy_fraction'] = air_frac
+            kpis['water_energy_fraction'] = water_frac
 
         return kpis
 
