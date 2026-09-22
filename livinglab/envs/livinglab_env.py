@@ -664,7 +664,6 @@ class LivingLabEnv(gym.Env, Environment):
         return info
 
     def render(self):
-        # Create figure
         fig1 = plt.figure(figsize=[20,10])
 
         # Figure window
@@ -700,14 +699,28 @@ class LivingLabEnv(gym.Env, Environment):
         fig1.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
         plt.close(fig=fig1)
 
+        fig2 = plt.figure(figsize=[10,5])
+        UtilsFunctions.render_battery_control(
+            ax=fig2.gca(),
+            energy_from_battery=self.energy_from_battery[min_t:self.episode_time_step],
+            electricity_pricing=self.pricing.electricity_pricing[min_t:max_t],
+            time_steps=window
+        )
+
+        # Save the figure
+        dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}', 'battery_usage')
+        os.makedirs(dir, exist_ok=True)
+        fig2.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
+        plt.close(fig=fig2)
+
         # Plot the usage of the MSHP
         if isinstance(self.heat_pump, components.MultiSourceHeatPump):
-            fig2 = plt.figure(figsize=[20,10])
+            fig3 = plt.figure(figsize=[20,10])
             mshp_signal = self.energy_from_heat_pump*self.controls_per_hour / self.heat_pump.nominal_power
             mshp_signal *= self.heat_pump.source_history
 
-            ax = fig2.add_subplot(2,1,1)
-            bx = fig2.add_subplot(2,1,2)
+            ax = fig3.add_subplot(2,1,1)
+            bx = fig3.add_subplot(2,1,2)
             UtilsFunctions.render_mshp_control(
                 ax=ax,
                 bx=bx,
@@ -720,8 +733,8 @@ class LivingLabEnv(gym.Env, Environment):
             # Save the figure
             dir = os.path.join(self._render_dir, f'ep{self._episode_counter:04}', 'mshp_usage')
             os.makedirs(dir, exist_ok=True)
-            fig2.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
-            plt.close(fig=fig2)
+            fig3.savefig(os.path.join(dir, f'step{self.episode_time_step:03}.png'), format='png')
+            plt.close(fig=fig3)
 
 
     def close(self):
@@ -863,11 +876,18 @@ class LivingLabEnv(gym.Env, Environment):
         :return: the estimated action space
         :rtype: gym.spaces.Box
         """
-        hp_min = -1.0 if isinstance(self.heat_pump, components.MultiSourceHeatPump) else 0.0
-        if self.thermal_battery is None:
-            return spaces.Box(low=hp_min, high=1.0, dtype=np.float32)
+        # Heat Pump control
+        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+            low, high = [0.0, 0.0], [1.0, 1.0]
+        else:
+            low, high = [0.0], [1.0]
+
+        # Thermal Battery control
+        if self.thermal_battery is not None:
+            low.append(-1.0)
+            high.append(1.0)
         
-        return spaces.Box(low=np.array([hp_min, -1.0], dtype=np.float32), high=np.array([1.0, 1.0], dtype=np.float32), dtype=np.float32)
+        return spaces.Box(low=np.array(low, dtype=np.float32), high=np.array(high, dtype=np.float32), dtype=np.float32)
 
     def estimate_observation_space_limits(self, periodic_normalization: Optional[bool]=None) -> Tuple[Mapping[str, float], Mapping[str, float]]:
         """
@@ -1079,15 +1099,21 @@ class LivingLabEnv(gym.Env, Environment):
         :param actions: List of actions to apply.
         :type actions: List[float]
         """
-        if self.thermal_battery is not None:
-            heat_pump_action, thermal_battery_action = actions
+        # Parse actions
+        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+            if self.thermal_battery is not None:
+                heat_pump_action, source_action, thermal_battery_action = actions
+            else:
+                heat_pump_action, source_action = actions
         else:
-            heat_pump_action= actions[0]
-            thermal_battery_action = None
+            if self.thermal_battery is not None:
+                heat_pump_action, thermal_battery_action = actions
+            else:
+                heat_pump_action = actions[0]
 
         # Change heat pump active source
         if isinstance(self.heat_pump, components.MultiSourceHeatPump):
-            self.heat_pump.active_source = 'air' if heat_pump_action >= 0.0 else 'water'
+            self.heat_pump.active_source = 'air' if source_action >= 0.5 else 'water'
 
         # Default action priority
         action_dict: Mapping[str, Tuple[Callable, Any]] = {
@@ -1122,7 +1148,7 @@ class LivingLabEnv(gym.Env, Environment):
         :type heat_pump_action: float
         """
         # Calculate cooling demand according to the heat pump action
-        output_power = abs(heat_pump_action) * self.heat_pump.nominal_power * self.wh_conversion_ratio
+        output_power = heat_pump_action * self.heat_pump.nominal_power * self.wh_conversion_ratio
         self._thermal_demand[self.episode_time_step] = self.heat_pump.get_max_output_power(
             doy=self._latest_obs['day_of_year'],
             outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
