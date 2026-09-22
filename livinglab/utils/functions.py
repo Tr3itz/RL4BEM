@@ -66,7 +66,7 @@ class UtilsFunctions:
                 return (end_day - start_day + 1) * 24
 
             # Duration in days
-            days_period = dpm[start_month-1:end_month]
+            days_period = dpm[start_month-1:end_month].copy()
             days_period[0] = days_period[0] - start_day + 1
             days_period[-1] = end_day
             total_days = days_period.sum()
@@ -205,9 +205,10 @@ class UtilsFunctions:
 
         # Energy from battery
         ax_twin = ax.twinx()
-        ax_twin.bar(range(len(energy_from_battery)), energy_from_battery, color='xkcd:orange')
+        colors = np.where(energy_from_battery >= 0, 'red', 'green')
+        battery_signal = np.abs(energy_from_battery)
+        ax_twin.bar(range(len(battery_signal)), battery_signal, color=colors)
         ax_twin.set_ylabel('Thermal Battery (Dis)Charge [kWh]', fontsize=15)
-        ax_twin.yaxis.label.set_color('xkcd:orange')
 
         # Aligning plots
         _align_yaxis(ax, ax_twin)
@@ -256,6 +257,31 @@ class UtilsFunctions:
         bx.set_ylabel('Temperature [°C]')
         bx.legend()
         bx.grid('on')
+
+    @staticmethod
+    def render_battery_control(
+        ax: Axes, 
+        energy_from_battery: np.ndarray,
+        electricity_pricing: np.ndarray,
+        time_steps: int
+    ):
+        
+        # Thermal demand 
+        ax.plot(range(len(electricity_pricing)), electricity_pricing, color='xkcd:royal blue')
+        ax.set_ylabel('Electricity Pricing [$/kWh]', fontsize=15)
+        ax.yaxis.label.set_color('xkcd:royal blue')
+        
+        # Energy from battery
+        ax_twin = ax.twinx()
+        colors = np.where(energy_from_battery >= 0, 'red', 'green')
+        battery_signal = np.abs(energy_from_battery)
+        ax_twin.bar(range(len(battery_signal)), battery_signal, color=colors)
+        ax_twin.set_ylabel('Thermal Battery (Dis)Charge [kWh]', fontsize=15)
+        
+        # Aligning plots
+        ax.set_ylim(bottom=0.0)
+        ax.plot(np.zeros(time_steps), color='black', linestyle='--')
+        ax.grid('on')
                     
 
 class KPIFunctions:
