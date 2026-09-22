@@ -227,10 +227,9 @@ class SingleSourceHeatPump(ElectricDevice):
         # Choose source
         source = self.source if source is None else source
         assert source is not None, "No source has been set/selected."
-        underground_temperature = self.kasuda_underground_temperature(doy=doy)
         source_temperature = (
             outdoor_dry_bulb_temperature if source == 'air' else
-            underground_temperature
+            self.kasuda_underground_temperature(doy=doy)
         )
 
         # Compute CoP 
@@ -262,10 +261,9 @@ class SingleSourceHeatPump(ElectricDevice):
         # Choose source
         source = self.source if source is None else source
         assert source is not None, "No source has been set/selected."
-        underground_temperature = self.kasuda_underground_temperature(doy=doy)
         source_temperature = (
             outdoor_dry_bulb_temperature if source == 'air' else
-            underground_temperature
+            self.kasuda_underground_temperature(doy=doy)
         )
 
         return output_power/self.get_cop(source_temperature)
