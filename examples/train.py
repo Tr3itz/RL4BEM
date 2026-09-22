@@ -55,14 +55,18 @@ def main(args):
     if args.exp_cfgs_path is not None:
         with open(args.exp_cfgs_path, 'r') as f:
             exp_cfgs = yaml.safe_load(f)
+
+    env_cfgs = exp_cfgs['env_cfgs'] if exp_cfgs is not None else None
+    env_cfgs = args.env_cfgs if args.env_cfgs is not None else env_cfgs
+    assert env_cfgs is not None, f"No environment configuration provided."
     
     # 3. Initialize training and evaluation environment
     train_env = LivingLabEnv.from_json( 
-        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs'],
+        config=env_cfgs,
         update={'seed': args.seed}
     )
     eval_env = LivingLabEnv.from_json( 
-        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs'],
+        config=env_cfgs,
         update={'seed': args.seed}
     )
     if args.render:
