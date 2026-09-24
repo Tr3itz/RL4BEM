@@ -93,7 +93,7 @@ class NetElectricityCostPenalty(RewardFunction):
         return -reward
 
 
-class CoPRewardFunction(RewardFunction):
+class MSHPSourcePenaltyFunction(RewardFunction):
     def __init__(self, env_metadata: Mapping[str, Any]=None):
             super().__init__(env_metadata=env_metadata)
 
@@ -102,24 +102,21 @@ class CoPRewardFunction(RewardFunction):
         # Metadata
         heat_pump_metadata = self.env_metadata['heat_pump']
         hp_mode = heat_pump_metadata['mode']
+        target_temp = heat_pump_metadata['target_temperature'][hp_mode]
 
         # Data
         active_source = observations['active_source']
         outdoor_dry_bulb_temperature = observations['outdoor_dry_bulb_temperature']
         underground_temperature = observations['underground_temperature']
-        cop_air = observations['cop_air'] 
-        cop_water = observations['cop_water']
 
         # Reward
-        ideal_source_temp = outdoor_dry_bulb_temperature if cop_air >= cop_water else underground_temperature
         hp_source_temp = outdoor_dry_bulb_temperature if active_source == 1 else underground_temperature
-        cop_ratio = max(cop_air, cop_water) / min(cop_air, cop_water)
         reward = (
-            ideal_source_temp - hp_source_temp if hp_mode == 'heating' else
-            hp_source_temp - ideal_source_temp
+            target_temp - hp_source_temp if hp_mode == 'heating' else
+            hp_source_temp - target_temp
         )
         
-        return -reward*cop_ratio
+        return -reward
 
 
 class ThermalBatteryUsageFunction(RewardFunction):
