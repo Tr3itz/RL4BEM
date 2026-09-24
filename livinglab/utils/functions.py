@@ -450,7 +450,7 @@ class KPIFunctions:
         # Total generated thermal energy
         thermal_energy = thermal_demand + energy_balance
         thermal_energy[thermal_energy < 0.0] = 0.0
-        total_energy = thermal_energy.sum().item()
+        total_energy = max(thermal_energy.sum().item(), 1e-6)
 
         # Source-specific thermal energy
         air_energy = np.where(source_history == 1, thermal_energy, 0.0)
