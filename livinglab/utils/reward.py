@@ -102,21 +102,28 @@ class MSHPSourcePenaltyFunction(RewardFunction):
         # Metadata
         heat_pump_metadata = self.env_metadata['heat_pump']
         hp_mode = heat_pump_metadata['mode']
+        nominal_power = heat_pump_metadata['nominal_power']
         target_temp = heat_pump_metadata['target_temperature'][hp_mode]
 
         # Data
         active_source = observations['active_source']
+        hp_consumption = observations['energy_from_heat_pump']
         outdoor_dry_bulb_temperature = observations['outdoor_dry_bulb_temperature']
         underground_temperature = observations['underground_temperature']
 
-        # Reward
+        # Calculation
+        hp_power_ratio = hp_consumption / nominal_power
         hp_source_temp = outdoor_dry_bulb_temperature if active_source == 1 else underground_temperature
-        reward = (
+        target_temp_delta = (
             target_temp - hp_source_temp if hp_mode == 'heating' else
             hp_source_temp - target_temp
         )
+        worst_temp_delta = max(
+            target_temp - outdoor_dry_bulb_temperature if hp_mode == 'heating' else outdoor_dry_bulb_temperature - target_temp,
+            target_temp - underground_temperature if hp_mode == 'heating' else underground_temperature - target_temp,
+        )
         
-        return -reward
+        return (worst_temp_delta - target_temp_delta)*hp_power_ratio
 
 
 class ThermalBatteryUsageFunction(RewardFunction):
