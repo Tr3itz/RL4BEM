@@ -9,9 +9,39 @@ import warnings; warnings.filterwarnings('ignore')
 from tabulate import tabulate
 
 # LivingLab imports
-import utils
 from livinglab.envs import LivingLabEnv
 from livinglab.utils.wrappers import NormalizedSpaceWrapper
+
+
+# Human readable KPIs
+READABLE_KPIS = {
+    'discomfort': 'Discomfort [%]',
+    'min_indoor_dry_bulb_temperature_delta': 'Minimum Temperature Delta [°C]',
+    'max_indoor_dry_bulb_temperature_delta': 'Maximum Temperature Delta [°C]',
+    'avg_indoor_dry_bulb_temperature_delta': 'Average Temperature Delta [°C]',
+    'avg_indoor_hot_dry_bulb_temperature_delta': 'Average Hot Temperature Delta [°C]',
+    'avg_indoor_cold_dry_bulb_temperature_delta': 'Average Cold Temperature Delta [°C]',
+    'ramping': 'Ramping [kWh]',
+    'avg_daily_peak': 'Average Daily Peak [kWh]',
+    'avg_global_peak': 'Average Global Peak [kWh]',
+    'tot_electricity_consumption_cost': 'Total Electricity Consumption Cost [€/kWh]',
+    'avg_hourly_electricity_consumption_cost': 'Average Hourly Electricity Consumption Cost [€/kWh]',
+    'avg_daily_electricity_consumption_cost': 'Average Daily Electricity Consumption Cost [€/kWh]',
+    'tot_electricity_consumption': 'Total Electricity Consumption [kWh]',
+    'avg_hourly_electricity_consumption': 'Average Hourly Electricity Consumption [kWh]',
+    'avg_daily_electricity_consumption': 'Average Daily Electricity Consumption [kWh]',
+    'tot_hp_consumption': 'Total Heat Pump Consumption [kWh]',
+    'avg_hourly_hp_consumption': 'Average Hourly Heat Pump Consumption [kWh]',
+    'avg_daily_hp_consumption': 'Average Daily Heat Pump Consumption [kWh]',
+    'tot_thermal_load': 'Total Thermal Load [kWh]',
+    'avg_hourly_thermal_load': 'Average Hourly Thermal Load [kWh]',
+    'avg_daily_thermal_load': 'Average Daily Thermal Load [kWh]',
+    'tot_energy_from_battery': 'Total Battery Energy Balance [kWh]',
+    'avg_hourly_energy_from_battery': 'Average Hourly Battery Energy Balance [kWh]',
+    'avg_daily_energy_from_battery': 'Average Daily Battery Energy Balance [kWh]',
+    'air_energy_fraction': 'Air-source Thermal Energy Fraction [%]',
+    'water_energy_fraction': 'Ground-source Thermal Energy Fraction [%]'
+}
 
 
 def parse_arguments():
@@ -78,7 +108,7 @@ def eval(args: argparse.Namespace):
     table = [['Reward', reward]]
     wandb_log = {'Results': reward}
     for k, v in kpis.items():
-        key = utils.READABLE_KPIS[k]
+        key = READABLE_KPIS[k]
         table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])           
         wandb_log.update({f'KPIs/{key}': v})
 

@@ -1,5 +1,6 @@
 import stable_baselines3 as sb3
 import optuna
+from stable_baselines3.common.noise import OrnsteinUhlenbeckActionNoise
 from optuna.pruners import MedianPruner
 from optuna.samplers import TPESampler
 
@@ -11,10 +12,52 @@ import argparse
 import warnings; warnings.filterwarnings('ignore')
 from typing import Any, Dict
 
-import utils
 from livinglab.envs import LivingLabEnv
 from livinglab.utils.wrappers import NormalizedSpaceWrapper
 from livinglab.utils.callbacks import LivingLabCallback
+
+
+# Starting point of HPO
+ENTRY_HYPERPARAMS: Dict[str, Any] = {
+    'PPO': {
+        'learning_rate': 3e-4,
+        'n_steps': 2048,
+        'batch_size': 64,
+        'n_epochs': 40,
+        'gamma': 0.99,
+        'gae_lambda': 0.95,
+        'clip_range': 0.2,
+        'ent_coef': 1e-8,
+        'vf_coef': 0.001,
+        'max_grad_norm': 40.0,
+        'target_kl':0.02
+    },
+    'SAC': {
+        'learning_rate': 3e-4,
+        'buffer_size': 150_000,
+        'learning_starts': 11_040,
+        'batch_size': 256,
+        'tau': 0.005,
+        'gamma': 0.99,
+        'target_entropy_scale': 1,
+        'train_freq': 1,
+        'gradient_steps': 1,
+        'target_update_interval': 1
+    },
+    'TD3': {
+        'learning_rate': 3e-4,
+        'buffer_size': 150_000,
+        'batch_size': 256,
+        'tau': 0.005,
+        'gamma': 0.99,
+        'train_freq': 1,
+        'gradient_steps': 1,
+        'policy_delay': 2,
+        'target_policy_noise': 0.2,
+        'target_noise_clip': 0.5,
+        'action_noise_sigma': 0.1
+    }
+}
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -112,6 +155,23 @@ def sample_sac_params(trial: optuna.Trial) -> Dict[str, Any]:
     }
 
 
+def sample_sac_params(trial: optuna.Trial) -> Dict[str, Any]:
+    return {
+        "learning_rate": trial.suggest_float('learning_rate', 1e-5, 1e-3, log=True),
+        'buffer_size': trial.suggest_categorical('buffer_size', [50_000, 150_000, 300_000, 552_000]),
+        'learning_starts': trial.suggest_categorical('learning_starts', [2_750, 5_520, 8_270]),
+        'batch_size': trial.suggest_categorical('batch_size', [64, 128, 256, 512]),
+        'tau': trial.suggest_float('tau', 0.001, 0.02, log=True),
+        'gamma': trial.suggest_float('gamma', 0.9, 0.9999, log=True),
+        'train_freq': trial.suggest_categorical('train_freq', [1, 4]),
+        'gradient_steps': trial.suggest_categorical('gradient_steps', [1, 4, -1]),
+        'policy_delay': trial.suggest_categorical('policy_delay', [1, 2, 4]),
+        'target_policy_noise': trial.suggest_float('target_policy_noise', 0.1, 0.4),
+        'target_noise_clip': trial.suggest_float('target_noise_clip', 0.3, 0.8),
+        'action_noise_sigma': trial.suggest_float('action_noise_sigma', 0.05, 0.5, log=True)
+    }
+
+
 def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
     # 1. Initialize training and evaluation environment
     train_env = LivingLabEnv.from_json( 
@@ -127,7 +187,17 @@ def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
     hyperparams = globals()[f'sample_{args.algo.lower()}_params'](trial)
     target_entropy_scale = hyperparams.pop('target_entropy_scale', None)
     if target_entropy_scale is not None:
-        hyperparams.update({'target_entropy': target_entropy_scale * -train_env.action_space.shape[0]})
+        hyperparams.update({
+            'target_entropy': target_entropy_scale * -train_env.action_space.shape[0]
+        })
+    action_noise_sigma = hyperparams.pop('action_noise_sigma', None)
+    if action_noise_sigma is not None:
+        hyperparams.update({
+            'action_noise': OrnsteinUhlenbeckActionNoise(
+                mean=np.zeros(train_env.action_space.shape[0]),
+                sigma=action_noise_sigma*np.ones(train_env.action_space.shape[0]),
+            )
+        })
 
     # 3. (Optional) Log run
     if args.wandb:
@@ -205,7 +275,7 @@ def main():
     )
 
     # Trial 0 always evaluates entry point hyperparameters
-    entry_point = utils.ENTRY_HYPERPARAMS.get(args.algo, None)
+    entry_point = ENTRY_HYPERPARAMS.get(args.algo, None)
     if entry_point is not None:
         study.enqueue_trial(entry_point)
 
