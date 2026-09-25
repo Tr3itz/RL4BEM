@@ -96,6 +96,22 @@ def sample_ppo_params(trial: optuna.Trial) -> Dict[str, Any]:
     }
 
 
+def sample_sac_params(trial: optuna.Trial) -> Dict[str, Any]:
+
+    return {
+        'learning_rate': trial.suggest_float('learning_rate', 1e-5, 1e-3, log=True),
+        'buffer_size': trial.suggest_categorical('buffer_size', [50_000, 150_000, 300_000, 552_000]),
+        'learning_starts': trial.suggest_categorical('learning_starts', [2_750, 5_520, 8_270, 11_040]),
+        'batch_size': trial.suggest_categorical('batch_size', [64, 128, 256, 512]),
+        'tau': trial.suggest_float('tau', 0.001, 0.02, log=True),
+        'gamma': trial.suggest_float('gamma', 0.9, 0.9999, log=True),
+        'target_entropy_scale': trial.suggest_float('target_entropy_scale', 0.2, 2.0, log=True),
+        'train_freq': trial.suggest_categorical('train_freq', [1, 4]),
+        'gradient_steps': trial.suggest_categorical('gradient_steps', [1, 4, -1]),
+        'target_update_interval': trial.suggest_categorical('target_update_interval', [1, 2, 4]),
+    }
+
+
 def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
     # 1. Initialize training and evaluation environment
     train_env = LivingLabEnv.from_json( 
@@ -108,7 +124,10 @@ def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
     )
     
     # 2. Sample hyperparameters for the next trial
-    hyperparams = sample_ppo_params(trial)
+    hyperparams = globals()[f'sample_{args.algo.lower()}_params'](trial)
+    target_entropy_scale = hyperparams.pop('target_entropy_scale', None)
+    if target_entropy_scale is not None:
+        hyperparams.update({'target_entropy': target_entropy_scale * -train_env.action_space.shape[0]})
 
     # 3. (Optional) Log run
     if args.wandb:

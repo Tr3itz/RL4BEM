@@ -26,6 +26,18 @@ ENTRY_HYPERPARAMS: Dict[str, Any] = {
         'max_grad_norm': 40.0,
         'target_kl':0.02
     },
+    'SAC': {
+        'learning_rate': 3e-4,
+        'buffer_size': 150000,
+        'learning_starts': 11040,
+        'batch_size': 256,
+        'tau': 0.005,
+        'gamma': 0.99,
+        'target_entropy_scale': 1,
+        'train_freq': 1,
+        'gradient_steps': 1,
+        'target_update_interval': 1,
+    }
 }
 
 READABLE_KPIS = {
