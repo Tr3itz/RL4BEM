@@ -226,9 +226,10 @@
         "attributes": {
             "functions": [
                 {"class": "OccupantAwareComfortRewardFunction"},
-                {"class": "NetElectricityCostPenalty"}
+                {"class": "NetElectricityCostPenalty"},
+                {"class": "MSHPSourcePenaltyFunction"}
             ],
-            "coefficients": [1.0, 1000.0]
+            "coefficients": [1.0, 1000.0, 1.0]
         }
     }
 }
