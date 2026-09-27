@@ -1,5 +1,6 @@
 # SB3
 import stable_baselines3 as sb3
+from stable_baselines3.common.noise import OrnsteinUhlenbeckActionNoise
 
 # Utils
 import os
@@ -7,6 +8,7 @@ import yaml
 import wandb
 import argparse
 import warnings; warnings.filterwarnings('ignore')
+import numpy as np
 from datetime import datetime
 
 # LivingLab imports
@@ -95,6 +97,20 @@ def main(args):
             seed=args.seed
         )
     else:
+        hyperparams = exp_cfgs['params']
+        target_entropy_scale = hyperparams.pop('target_entropy_scale', None)
+        if target_entropy_scale is not None:
+            hyperparams.update({
+                'target_entropy': target_entropy_scale * -train_env.action_space.shape[0]
+            })
+        action_noise_sigma = hyperparams.pop('action_noise_sigma', None)
+        if action_noise_sigma is not None:
+            hyperparams.update({
+                'action_noise': OrnsteinUhlenbeckActionNoise(
+                    mean=np.zeros(train_env.action_space.shape[0]),
+                    sigma=action_noise_sigma*np.ones(train_env.action_space.shape[0]),
+                )
+            })
         agent = model(
             policy='MlpPolicy',
             env=NormalizedSpaceWrapper(train_env),
