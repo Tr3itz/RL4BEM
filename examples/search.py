@@ -155,9 +155,9 @@ def sample_sac_params(trial: optuna.Trial) -> Dict[str, Any]:
     }
 
 
-def sample_sac_params(trial: optuna.Trial) -> Dict[str, Any]:
+def sample_td3_params(trial: optuna.Trial) -> Dict[str, Any]:
     return {
-        "learning_rate": trial.suggest_float('learning_rate', 1e-5, 1e-3, log=True),
+        'learning_rate': trial.suggest_float('learning_rate', 1e-5, 1e-3, log=True),
         'buffer_size': trial.suggest_categorical('buffer_size', [50_000, 150_000, 300_000, 552_000]),
         'learning_starts': trial.suggest_categorical('learning_starts', [2_750, 5_520, 8_270]),
         'batch_size': trial.suggest_categorical('batch_size', [64, 128, 256, 512]),
