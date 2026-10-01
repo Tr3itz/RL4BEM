@@ -1,0 +1,46 @@
+# Utils
+import numpy as np
+from typing import Any, List, Mapping
+
+# RL4BEM imports
+from livinglab.task.common import Schedule
+
+
+class SimpleOccupancy(Schedule):
+    """
+    Simple occupancy class representing daily building's occupacy habits.
+
+    Parameters
+    ----------
+    :param schedule_metadata: Static daily occupancy.
+    :type schedule_metadata: List[Mapping[str, Any]]
+    :param kwargs: Keyword arguments for `livinglab.base.Environment` initialization.
+    :type kwargs: Mapping[str, Any]
+
+    NOTE
+    ----------
+    The schema of `schedule` is:
+    ```
+    [
+        {
+            "start": <start_hour>,
+            "end": <end_hour>,
+            "occupant_count": <occupant_count>
+        },
+        ...
+    ]
+    ```
+    """
+    def __init__(self, schedule_metadata: List[Mapping[str, Any]], **kwargs: Mapping[str, Any]):
+        super().__init__(
+            schedule_metadata=schedule_metadata,  
+            **kwargs
+        )
+
+        # Occupancy
+        self.schedule = self._build_habit(key='occupant_count')
+
+    @property
+    def occupant_count(self) -> float:
+        """Number of occupants at the current `self.episode_timestep`."""
+        return self._schedule[self.episode_time_step]

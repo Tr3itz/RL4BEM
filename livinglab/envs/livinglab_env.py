@@ -12,11 +12,11 @@ from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, C
 from typing_extensions import Self
 
 # RL4BEM imports
-from livinglab import components
+from livinglab import devices
 from livinglab.base import Environment
+from livinglab.task import SimpleThermostat, SimpleOccupancy, Pricing
 from livinglab.utils import reward
 from livinglab.utils.ep_runner import EnergyPlusService
-from livinglab.utils.data_loader import Pricing
 from livinglab.utils.preprocessing import Normalize, PeriodicNormalization
 from livinglab.utils.functions import UtilsFunctions, KPIFunctions
 
@@ -45,6 +45,8 @@ class LivingLabEnv(gym.Env, Environment):
     :type thermal_battery_cfgs: Optional[Mapping[str, Any]]
     :param thermostat_cfgs: Configurations for `SimpleThermostat` initialization.
     :type thermostat_cfgs: Mapping[str, Any]
+    :param occupancy_cfgs: Configurations for `SimpleOccupancy` initialization.
+    :type occupancy_cfgs: Mapping[str, Any]
     :param pricing: Path to the file of pricing simulation.
     :type pricing: str
     :param active_observations: List of observation names returned by the enviornment at each timestep.
@@ -77,6 +79,7 @@ class LivingLabEnv(gym.Env, Environment):
             active_observations: Iterable[str],
             heat_pump_cfgs: Mapping[str, Any],
             thermostat_cfgs: Mapping[str, Any],
+            occupancy_cfgs: Mapping[str, Any],
             pricing: str,
             reward_fn: Mapping[str, Any],
             seed: int=42, 
@@ -115,14 +118,13 @@ class LivingLabEnv(gym.Env, Environment):
         self.eval_split_t = self._calculate_split_idx(rp_split=rp_split)
 
         # HVAC and devices
-        self.heat_pump = self._load_component(cfgs=heat_pump_cfgs)
-        self.thermal_battery = self._load_component(cfgs=thermal_battery_cfgs)
-        self.pv_system = self._load_component(cfgs=pv_sys_cfgs)
+        self.heat_pump = self._load_device(cfgs=heat_pump_cfgs)
+        self.thermal_battery = self._load_device(cfgs=thermal_battery_cfgs)
+        self.pv_system = self._load_device(cfgs=pv_sys_cfgs)
 
-        # Thermostat
-        self.thermostat = self._load_component(cfgs=thermostat_cfgs)
-
-        # Pricing simulation
+        # Task variables
+        self.thermostat = SimpleThermostat(**thermostat_cfgs.get('attributes', {}),  seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
+        self.occupancy = SimpleOccupancy(**occupancy_cfgs.get('attributes', {}),  seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
         self.pricing = Pricing(
             path=os.path.join(base_path, pricing.lstrip('/')), 
             rp_start=self.ep_service.rp_start,
@@ -339,17 +341,17 @@ class LivingLabEnv(gym.Env, Environment):
         )
 
     @property
-    def heat_pump(self) -> components.SingleSourceHeatPump:
+    def heat_pump(self) -> devices.SingleSourceHeatPump:
         """Heat Pump device for space conditioning."""
         return self._heat_pump
 
     @property
-    def thermal_battery(self) -> Optional[components.ThermalBattery]:
+    def thermal_battery(self) -> Optional[devices.ThermalBattery]:
         """Thermal Battery device for thermal energy storage."""
         return self._thermal_battery
 
     @property
-    def pv_system(self) -> Optional[components.PVLibSystem]:
+    def pv_system(self) -> Optional[devices.PVLibSystem]:
         """Photovoltaic System."""
         return self._pv_system
 
@@ -374,9 +376,14 @@ class LivingLabEnv(gym.Env, Environment):
         return np.zeros(self.episode_length, dtype=np.float32) if self.pv_system is None else self.pv_system.solar_generation
 
     @property
-    def thermostat(self) -> components.SimpleThermostat:
+    def thermostat(self) -> SimpleThermostat:
         """Thermostat for user-defined comfort temperature setpoint."""
         return self._thermostat
+
+    @property
+    def occupancy(self) -> SimpleOccupancy:
+        """Daily building's occupancy schedule."""
+        return self._occupancy
 
     @property
     def latest_obs(self) -> Mapping[str, float]:
@@ -513,25 +520,30 @@ class LivingLabEnv(gym.Env, Environment):
         self._render_step_freq = steps
 
     @heat_pump.setter
-    def heat_pump(self, device: components.SingleSourceHeatPump):
-        assert isinstance(device, components.SingleSourceHeatPump), f"Invalid Heat Pump assignment. Found {type(device)}."
+    def heat_pump(self, device: devices.SingleSourceHeatPump):
+        assert isinstance(device, devices.SingleSourceHeatPump), f"Invalid Heat Pump assignment. Found {type(device)}."
         device.kasuda_params = self.ep_service.extract_kasuda_parameters()
         self._heat_pump = device
 
     @thermal_battery.setter
-    def thermal_battery(self, device: components.ThermalBattery):
-        assert device is None or isinstance(device, components.ThermalBattery), f"Invalid Thermal Battery assignment. Found {type(device)}."
+    def thermal_battery(self, device: devices.ThermalBattery):
+        assert device is None or isinstance(device, devices.ThermalBattery), f"Invalid Thermal Battery assignment. Found {type(device)}."
         self._thermal_battery = device
 
     @pv_system.setter
-    def pv_system(self, sys: components.PVLibSystem):
-        assert sys is None or isinstance(sys, components.PVLibSystem), f"Invalid Photovoltaic System assignment. Found {type(sys)}."
+    def pv_system(self, sys: devices.PVLibSystem):
+        assert sys is None or isinstance(sys, devices.PVLibSystem), f"Invalid Photovoltaic System assignment. Found {type(sys)}."
         self._pv_system = sys
 
     @thermostat.setter
-    def thermostat(self, component: components.SimpleThermostat):
-        assert isinstance(component, components.SimpleThermostat), f"Invalid Thermostat assignment. Found {type(component)}."
+    def thermostat(self, component: SimpleThermostat):
+        assert isinstance(component, SimpleThermostat), f"Invalid thermostat assignment. Found {type(component)}."
         self._thermostat = component
+
+    @occupancy.setter
+    def occupancy(self, component: SimpleOccupancy):
+        assert isinstance(component, SimpleOccupancy), f"Invalid occupancy assignment. Found {type(component)}."
+        self._occupancy = component
 
     def reset(self, seed: Optional[int]=None, options: Optional[Mapping[str, Any]]=None):
         gym.Env.reset(self, seed=seed)
@@ -548,13 +560,16 @@ class LivingLabEnv(gym.Env, Environment):
         # Set EnergyPlus noise generator
         self.ep_service.rng = self.np_random
 
-        # Reset devices and thermostat
+        # Reset devices
         self.heat_pump.reset()
-        self.thermostat.reset()
         if self.pv_system is not None:
             self.pv_system.reset()
         if self.thermal_battery is not None:
             self.thermal_battery.reset()
+
+        # Reset task variables
+        self.thermostat.reset()
+        self.occupancy.reset()
 
         # Reset internal simulation variables
         self._episode_rewards = np.zeros(self.episode_length, dtype=np.float32)
@@ -701,7 +716,7 @@ class LivingLabEnv(gym.Env, Environment):
         window = max_t - min_t
 
         # Indoor State
-        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+        if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
             fig1 = plt.figure(figsize=[10,13])
             gs = gridspec.GridSpec(3, 1, height_ratios=[2, 2, 1])
 
@@ -712,7 +727,7 @@ class LivingLabEnv(gym.Env, Environment):
                 indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
                 indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
                 comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
-                occupant_count=self.thermostat.occupancy[min_t:self.episode_time_step],
+                occupant_count=self.occupancy.schedule[min_t:self.episode_time_step],
                 time_steps=window
             )
                     
@@ -743,7 +758,7 @@ class LivingLabEnv(gym.Env, Environment):
                 indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
                 indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
                 comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
-                occupant_count=self.thermostat.occupancy[min_t:self.episode_time_step],
+                occupant_count=self.occupancy.schedule[min_t:self.episode_time_step],
                 time_steps=window
             )
             
@@ -822,20 +837,17 @@ class LivingLabEnv(gym.Env, Environment):
         # Update internal simulation variables
         past_t = max(0, self.episode_time_step-1)
         raw_obs.update({
-            'occupant_count': (
-                self.thermostat.occupant_count if isinstance(self.thermostat, components.ThermostatAndOccupancy)
-                else 0.0
-            ),
+            'occupant_count': self.occupancy.occupant_count,
             'indoor_dry_bulb_temperature_setpoint': self.thermostat.indoor_dry_bulb_temperature_setpoint,
             'comfort_band': self.thermostat.comfort_band,
             'underground_temperature': (
                 self.heat_pump.kasuda_underground_temperature(doy=raw_obs['day_of_year'], update=True)
-                if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0
+                if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0
             ),
             'cop_air': self.heat_pump.get_cop(source_temperature=raw_obs['outdoor_dry_bulb_temperature']),
             'cop_water': (
                 self.heat_pump.get_cop(source_temperature=self.heat_pump.kasuda_underground_temperature(doy=raw_obs['day_of_year']))
-                if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0 
+                if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0 
             ),
             'electricity_pricing': self.pricing.electricity_pricing[self.episode_time_step],
             'thermal_demand': self._thermal_demand[past_t],
@@ -917,7 +929,7 @@ class LivingLabEnv(gym.Env, Environment):
         :rtype: gym.spaces.Box
         """
         # Heat Pump control
-        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+        if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
             low, high = [0.0, 0.0], [1.0, 1.0]
         else:
             low, high = [0.0], [1.0]
@@ -1008,7 +1020,7 @@ class LivingLabEnv(gym.Env, Environment):
                         high[key] = self.ep_service.ghi.max()
 
                     elif key == 'thermal_demand':
-                        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+                        if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
                             water_temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
                             air_min_temp = self.ep_service.outdoor_dry_bulb_temperature.min()
                             air_max_temp = self.ep_service.outdoor_dry_bulb_temperature.max()
@@ -1047,7 +1059,7 @@ class LivingLabEnv(gym.Env, Environment):
                         high[key] = cop.max()
 
                     elif key == 'cop_water':
-                        if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water':
+                        if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water':
                             temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
                             cop = self.heat_pump.get_cop(source_temperature=temps)
                             low[key] = cop.min()
@@ -1057,7 +1069,7 @@ class LivingLabEnv(gym.Env, Environment):
                             high[key] = 1e-6
 
                     elif key == 'underground_temperature':
-                        if isinstance(self.heat_pump, components.MultiSourceHeatPump) or self.heat_pump.source == 'water':
+                        if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water':
                             temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
                             low[key] = temps.min()
                             high[key] = temps.max()
@@ -1085,9 +1097,9 @@ class LivingLabEnv(gym.Env, Environment):
                         high[key] = 1.0
 
                     elif key == 'occupant_count':
-                        if isinstance(self.thermostat, components.ThermostatAndOccupancy):
-                            low[key] = self.thermostat.occupancy.min().item()
-                            high[key] = self.thermostat.occupancy.max().item()
+                        if self.occupancy is not None:
+                            low[key] = self.occupancy.schedule.min().item()
+                            high[key] = self.occupancy.schedule.max().item()
                         else:
                             low[key] = 0.0
                             high[key] = 1e-6
@@ -1140,7 +1152,7 @@ class LivingLabEnv(gym.Env, Environment):
         :type actions: List[float]
         """
         # Parse actions
-        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+        if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
             if self.thermal_battery is not None:
                 heat_pump_action, source_action, thermal_battery_action = actions
             else:
@@ -1152,7 +1164,7 @@ class LivingLabEnv(gym.Env, Environment):
                 heat_pump_action = actions[0]
 
         # Change heat pump active source
-        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+        if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
             self.heat_pump.active_source = 'air' if source_action >= 0.5 else 'water'
 
         # Default action priority
@@ -1284,7 +1296,7 @@ class LivingLabEnv(gym.Env, Environment):
         # Discomfort
         discomfort, min_temperature_delta, max_temperature_delta, avg_temperature_delta, avg_hot_temperature_delta, avg_cold_temperature_delta = KPIFunctions.discomfort(
             indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[start_t:end_t],
-            occupant_count=self.thermostat.occupancy[start_t:end_t] if isinstance(self.thermostat, components.ThermostatAndOccupancy) else 1,
+            occupant_count=self.occupancy.schedule[start_t:end_t] if self.occupancy is not None else 1,
             indoor_dry_bulb_setpoint=self.thermostat.schedule[start_t:end_t],
             comfort_band=self.thermostat.comfort_band
         )
@@ -1348,7 +1360,7 @@ class LivingLabEnv(gym.Env, Environment):
         kpis['avg_daily_energy_from_battery'] = avg_daily_energy_from_battery
 
         # Source utilization
-        if isinstance(self.heat_pump, components.MultiSourceHeatPump):
+        if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
             air_frac, water_frac = KPIFunctions.source_utilization(
                 thermal_demand=self._thermal_demand[start_t: end_t],
                 energy_balance=self.energy_from_battery[start_t: end_t],
@@ -1381,25 +1393,26 @@ class LivingLabEnv(gym.Env, Environment):
         hourly_split = UtilsFunctions.run_period_in_hours(start=rp_start, end=rp_split) 
         return hourly_split*self.controls_per_hour
 
-    def _load_component(self, cfgs: Optional[Mapping[str, Any]]):
+    def _load_device(self, cfgs: Optional[Mapping[str, Any]]):
         # Return None (valid only for `ThermalBattery` and `PVLibSystem`)
         if cfgs is None:
             return None
 
         # Get device class
-        cls = getattr(components, cfgs['class'], None)
-        assert cls is not None, f"Unknown component class {cls.__name__}. Must be in {components.__all__}."
+        cls = getattr(devices, cfgs['class'], None)
+        assert cls is not None, f"Unknown device class {cls.__name__}. Must be in {devices.__all__}."
 
-        # Instantiate the component
+        # Instantiate the device
         attrs = cfgs['attributes']
-        component = cls(**attrs, seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
+        device = cls(**attrs, seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
 
-        return component
+        return device
 
     def _next_time_step(self):
         # Advance all components
         self.heat_pump.step()
         self.thermostat.step()
+        self.occupancy.step()
         if self.thermal_battery is not None:
             self.thermal_battery.step()
 
