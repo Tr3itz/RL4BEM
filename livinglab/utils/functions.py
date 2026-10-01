@@ -1,7 +1,9 @@
+# Math and plots
 import numpy as np
 import pandas as pd
-from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
+
+# Utils
 from calendar import isleap
 from typing import Union, Tuple, List, Mapping
 
@@ -243,7 +245,18 @@ class UtilsFunctions:
         mshp_signal: np.ndarray,
         time_steps: int
     ):
+        """
+        Render heat pump source utilization.
 
+        Parameters
+        ----------
+        :param ax: `matplotlib.Axes`
+        :type: Axes
+        :param mshp_signal: Thermal source utilization history.
+        :type mshp_signal: np.ndarray
+        :param time_steps: Simulation length
+        :type time_steps: int 
+        """
         # Heat Pump signal
         ax.plot(np.zeros(time_steps), color='black', linestyle='--')
         ax.plot(range(len(mshp_signal)), mshp_signal, linewidth=2.0, color='xkcd:orange')
@@ -273,7 +286,20 @@ class UtilsFunctions:
         electricity_pricing: np.ndarray,
         time_steps: int
     ):
+        """
+        Render battery control against electricity pricing.
         
+        Parameters
+        ----------
+        :param ax: `matplotlib.Axes`
+        :type: Axes
+        :param energy_from_battery: Current thermal battery energy balance evolution.
+        :type energy_from_battery: np.ndarray
+        :param elecricity_pricing: evolution of the price of electrical enegery consumption.
+        :type elecricity_pricing: np.ndarray
+        :param time_steps: Simulation length
+        :type time_steps: int 
+        """
         # Electricity pricing 
         ax.plot(range(len(electricity_pricing)), electricity_pricing, color='xkcd:royal blue')
         ax.set_ylabel('Electricity Pricing [€/kWh]', fontsize=15)

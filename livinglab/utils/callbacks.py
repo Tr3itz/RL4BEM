@@ -1,24 +1,44 @@
+# Logging and HPO
 import wandb
 import optuna
-import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
+# Utils
 from tabulate import tabulate
 from collections import defaultdict, deque
 from typing import Dict
 
+# RL4BEM imports
 from livinglab.envs.livinglab_env import LivingLabEnv
 
 
-class LivingLabCallback(BaseCallback):
+class LivingLabSB3Callback(BaseCallback):
+    """
+    Custom `stable_baselines3` callback for `LinvigLabEnv`.
+
+    Parameters
+    ----------
+    :param eval_env: Optional evaluation environment.
+    :type eval_env: LivingLabEnv
+    :param eval_freq: Evaluation frequency as in the number of training timesteps within evaluations.
+    :type eval_freq: int
+    :param hpo_trial: Optional `optuna` trial fro hyperparameter optimization.
+    :type hpo_trial: optuna.Trial
+    :param window_len: Window for results logging.
+    :type window_len: int
+    :param wandb: Flag for Wandb logging.
+    :type wandb: bool
+    :param verbose: `BaseCallback` verbosity level.
+    :type verbose: int
+    """
     def __init__(
             self,
-            window_len: int=100,
             eval_env: LivingLabEnv=None,
             eval_freq: int=0,
             hpo_trial: optuna.Trial=None,
-            verbose: int=0,
-            wandb: bool=True
+            window_len: int=100,
+            wandb: bool=True,
+            verbose: int=0
         ):
         super().__init__(verbose)
 
@@ -131,7 +151,11 @@ class LivingLabCallback(BaseCallback):
 
         # Evaluation
         if self.eval_freq > 0 and self.n_calls % self.eval_freq == 0:
-            eval_info = self.eval_env.evaluate(policy=self.model)
+            eval_info = self.eval_env.evaluate(
+                policy=self.model, 
+                extract_fn=lambda x: x[0], 
+                deterministic=True
+            )
             reward = eval_info['reward']['sum']
             kpis = eval_info['kpis']
             self.eval_rewards.append(reward)

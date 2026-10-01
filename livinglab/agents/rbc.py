@@ -3,6 +3,14 @@ from typing import Any, List, Mapping
 
 
 class BaseRBC(ABC):
+    """
+    Base Rule-Based Control class.
+
+    Parameters
+    ----------
+    :param env_metadata: Static environment information
+    :type env_metadata: Mapping[str, Any]
+    """
     def __init__(self, env_metadata: Mapping[str, Any]):
         super().__init__()
 
@@ -15,6 +23,18 @@ class BaseRBC(ABC):
 
 
 class ResponsiveRBC(BaseRBC):
+    """
+    Event-driven Rule-Based Controller class.
+
+    Parameters
+    ----------
+    :param env_metadata: Static environment information
+    :type env_metadata: Mapping[str, Any]
+
+    NOTE
+    ----------
+    Control actions of this controller are triggered by events occurring in the environment.
+    """
 
     # Set of rules
     DEFAULT_RULES = {

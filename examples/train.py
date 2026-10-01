@@ -14,7 +14,7 @@ from datetime import datetime
 # LivingLab imports
 from livinglab.envs import LivingLabEnv
 from livinglab.utils.wrappers import NormalizedSpaceWrapper
-from livinglab.utils.callbacks import LivingLabCallback
+from livinglab.utils.callbacks import LivingLabSB3Callback
 
 
 def parse_arguments():
@@ -123,7 +123,7 @@ def main(args):
     ep_len = train_env.env_metadata.get('eval_split_t', None)
     ep_len = train_env.env_metadata['episode_length'] if ep_len is None else ep_len
     n_timesteps = ep_len*args.n_train_episodes
-    callback = LivingLabCallback(
+    callback = LivingLabSB3Callback(
         eval_env=NormalizedSpaceWrapper(eval_env),
         eval_freq=max(n_timesteps // args.n_evaluations, 1),
         wandb=args.wandb

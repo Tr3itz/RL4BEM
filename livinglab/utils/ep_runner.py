@@ -1,16 +1,20 @@
-import os, sys
+# IDF, EPW and thread management
 import threading
-import queue
-import uuid
-import numpy as np
 from eppy.modeleditor import IDF 
 from pvlib.iotools.epw import read_epw
+
+# Utils
+import uuid
+import queue
+import os, sys
+import numpy as np
 from typing import Any, Optional, Union, Tuple, List, Dict, Mapping
 
+# RL4BEM imports
 from livinglab.utils.functions import UtilsFunctions
 
 
-class EnergyPlusRunner:
+class EnergyPlusService:
     """
     Helper class managing EnergyPlus execution thread and API callbacks for Gymnasium `step()` synchronization.
 
@@ -141,14 +145,17 @@ class EnergyPlusRunner:
 
     @property
     def var_handles(self) -> Optional[Dict[str, int]]:
+        """EnergyPlus handles to retrieve variable readings from."""
         return getattr(self, '_var_handles', None)
 
     @property
     def actuator_handle(self) -> Optional[int]:
+        """EnergyPlus actuator handles to send thermal load commands to."""
         return self._actuator_handle
 
     @property
     def simulation_time_step(self) -> int:
+        """In-class EnergyPlus simulation timestep counter."""
         return self._simulation_time_step
 
     @property

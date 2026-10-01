@@ -1,9 +1,12 @@
-import numpy as np
+# Gymnasium
 from gymnasium import spaces
 from gymnasium import Wrapper, ObservationWrapper, ActionWrapper
 
+# Utils
+import numpy as np
 from typing import Any, Optional, List, Mapping, Dict, Callable
 
+# RL4BEM imports
 from livinglab.envs import LivingLabEnv
 
 
