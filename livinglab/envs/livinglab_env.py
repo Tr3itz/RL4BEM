@@ -3,7 +3,6 @@ import json
 import numpy as np
 import gymnasium as gym
 from gymnasium import spaces
-from stable_baselines3.common.base_class import BaseAlgorithm
 from matplotlib import pyplot as plt
 from matplotlib import gridspec
 from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, Callable
@@ -400,7 +399,11 @@ class LivingLabEnv(gym.Env, Environment):
             'thermal_battery': (
                 {} if self.thermal_battery is None
                 else self.thermal_battery.get_metadata()
-            )
+            ),
+            'electricity_pricing': {
+                'min': self.pricing.electricity_pricing.min(),
+                'max': self.pricing.electricity_pricing.max()
+            }
         }
 
     @property
@@ -640,7 +643,13 @@ class LivingLabEnv(gym.Env, Environment):
 
         return self.observations(raw_obs=self._latest_obs), reward, self.terminated, self.truncated, self.info
 
-    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+    def evaluate(
+            self, 
+            policy: Any, 
+            names: bool=False, 
+            extract_fn: Optional[Callable]=None, 
+            **kwargs: Mapping[str, Any]
+        ) -> Dict[str, Any]:
         """
         Rollout an evaluation episode given a `policy`.
 
@@ -648,18 +657,35 @@ class LivingLabEnv(gym.Env, Environment):
         ----------
         :param policy: Policy to evaluate
         :type policy: stable_baelines3.common.base_class.BaseAlgorithm
+        :param names: Flag for passing named observations to the policy.
+        :type names: bool
+        :param extract_fn: Function to extract the action signal.
+        :type extract_fn: Optional[Callable]
+        :param kwargs: Keyword arguments to pass to `policy.predict()`
+        :type kwargs: Mapping[str, Any]
 
         Returns
         ----------
         :return: `self.info` dictionary with evaluation results.
         :rtype: Dict[str, Any]
+
+        NOTE
+        ----------
+        The `policy` has to have a method `.predict()` that given an observation returns the corresponding action.
         """
+        assert hasattr(policy, 'predict'), "Policy has no `.predict()` method."
+        if extract_fn is None:
+            extract_fn = lambda x: x # Identity
 
         # Loop through the environment
         obs, _ = self.reset()
         terminated = False
         while not terminated:
-            action, _ = policy.predict(obs, deterministic=True)
+            action = policy.predict(
+                (obs if not names else self._latest_obs), 
+                **kwargs
+            )
+            action = extract_fn(action)
             obs, _, terminated, _, info = self.step(action)
 
         return info

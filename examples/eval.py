@@ -93,7 +93,7 @@ def eval(args: argparse.Namespace):
     elif args.control_type == 'rbc':
         rbc_type = getattr(rbc, args.algo, None)
         assert rbc_type is not None, f"Unknown rule-based agent {args.algo}."
-        agent = rbc_type(env=env)
+        agent = rbc_type(env_metadata=env.env_metadata)
 
     # 3. (Optional) Initialize wandb run
     if args.wandb:
@@ -107,9 +107,9 @@ def eval(args: argparse.Namespace):
     # 4. Loop the environment
     if args.control_type == 'rl':
         env = NormalizedSpaceWrapper(env=env)
-        info = env.evaluate(policy=agent)
+        info = env.evaluate(policy=agent, extract_fn=lambda x: x[0], deterministic=True)
     else:
-        info = agent.run()
+        info = env.evaluate(policy=agent, names=True)
     reward = info['reward']['sum']
     kpis = info['kpis']
 
