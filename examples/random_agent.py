@@ -23,7 +23,7 @@ def inpect_env():
     norm_obs = env.observations(raw_obs=env.latest_obs, normalize=True, periodic_normalization=True, names=True)
     print(f'\nNormalized Observation at time step {env.episode_time_step}:\n{norm_obs}')
 
-    env.step(action=[1.0, 0.0])
+    env.step(action=[0.5, 0.5])
 
     obs = env.observations(raw_obs=env.latest_obs, periodic_normalization=False, names=True)
     print(f'\nObservation at time step {env.episode_time_step}:\n{obs}')
@@ -61,8 +61,11 @@ def random_agent():
     print(f"- Reward: {info['reward']['mean']:.3f}")
     print(f"- Discomfort: {info['kpis']['discomfort']:.4f}")
     print(f"- Total electricity consumption: {info['kpis']['tot_electricity_consumption']:.3f}")
+    print(f"- Total electricity consumption: {info['kpis']['tot_electricity_consumption_cost']:.3f}")
     print(f"- Average hourly electricity consumption: {info['kpis']['avg_hourly_electricity_consumption']:.3f}")
     print(f"- Average daily electricity consumption: {info['kpis']['avg_daily_electricity_consumption']:.3f}")
+    print(f"- Average hourly electricity consumption cost: {info['kpis']['avg_hourly_electricity_consumption_cost']:.3f}")
+    print(f"- Average daily electricity consumption cost: {info['kpis']['avg_daily_electricity_consumption_cost']:.3f}")
     print(f"- Total heat pump consumption (thermal load): {info['kpis']['tot_hp_consumption']:.3f} ({info['kpis']['tot_thermal_load']:.3f})")
     print(f"- Average hourly heat pump consumption (thermal load): {info['kpis']['avg_hourly_hp_consumption']:.3f} ({info['kpis']['avg_hourly_thermal_load']:.3f})")
     print(f"- Average daily heat pump consumption (thermal load): {info['kpis']['avg_daily_hp_consumption']:.3f} ({info['kpis']['avg_daily_thermal_load']:.3f})")

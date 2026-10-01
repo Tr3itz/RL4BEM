@@ -25,7 +25,7 @@ class SimpleThermostat(Environment):
         {
             "start": <start_hour>,
             "end": <end_hour>,
-            "value": <setpoint>
+            "setpoint": <setpoint>
         },
         ...
     ]
@@ -36,7 +36,7 @@ class SimpleThermostat(Environment):
 
         # Schedule and comfort band
         self.schedule_metadata = schedule_metadata
-        self.schedule = self._build_schedule()
+        self.schedule = self._build_habit(key='setpoint')
         self.comfort_band = comfort_band
 
     @property
@@ -89,20 +89,74 @@ class SimpleThermostat(Environment):
             'comfort_band': self._comfort_band,
         }
 
-    def _build_schedule(self) -> np.ndarray:
-        daily_schedule = np.zeros(24, dtype=np.float32)
+    def _build_habit(self, key: str) -> np.ndarray:
+        daily_habit = np.zeros(24, dtype=np.float32)
 
         for e in self._schedule_metadata:
             start = e['start']
             end = e['end']
-            setpoint = e['setpoint']
+            value = e[key]
 
             # Fill daily schedule
-            daily_schedule[start-1:end] = setpoint
+            daily_habit[start-1:end] = value
 
-        # Repeat each setpoint per controls within an hour
-        daily_schedule = np.repeat(daily_schedule, repeats=self.controls_per_hour)
+        # Repeat each value per controls within an hour
+        daily_habit = np.repeat(daily_habit, repeats=self.controls_per_hour)
 
         # Repeat the daily schedules
         repeats = self.episode_length // (24*self.controls_per_hour)
-        return np.concatenate([daily_schedule]*repeats, dtype=np.float32)
+        return np.concatenate([daily_habit]*repeats, dtype=np.float32)
+
+
+class ThermostatAndOccupancy(SimpleThermostat):
+    """
+    Extension of `SimpleThermostat` class, representing a static user-defined daily indoor dry-bulb temperature setpoint
+    together with the building's occoupancy habit.
+
+    Parameters
+    ----------
+    :param schedule_metadata: Static daily setpoint and occupancy.
+    :type schedule_metadata: List[Mapping[str, Any]]
+    :param comfort_band: Maximum accepted setpoint comfort difference (+/-) [°C] (default is 2.0).
+    :type comfort_band: Optional[float]
+    :param kwargs: Keyword arguments for `livinglab.base.Environment` initialization.
+    :type kwargs: Mapping[str, Any]
+
+    NOTE
+    ----------
+    The schema of `schedule` is:
+    ```
+    [
+        {
+            "start": <start_hour>,
+            "end": <end_hour>,
+            "setpoint": <setpoint>,
+            "occupant_count": <occupant_count>,
+        },
+        ...
+    ]
+    ```
+    """
+    def __init__(self, schedule_metadata: List[Mapping[str, Any]], comfort_band: Optional[float]=None, **kwargs: Mapping[str, Any]):
+        super().__init__(
+            schedule_metadata=schedule_metadata, 
+            comfort_band=comfort_band, 
+            **kwargs
+        )
+
+        self.occupancy = self._build_habit(key='occupant_count')
+
+    @property
+    def occupant_count(self) -> float:
+        """Number of occupants at the current `self.episode_timestep`."""
+        return self._occupancy[self.episode_time_step]
+
+    @property
+    def occupancy(self) -> np.ndarray:
+        """Number of occupants for each timestep."""
+        return self._occupancy
+
+    @occupancy.setter
+    def occupancy(self, array: Union[List[float], np.ndarray]):
+        assert len(array) == self.episode_length, f"Invalid occupancy length {len(array)}. Must be equal to the episode length (found {self.episode_length})."
+        self._occupancy = np.asarray(array, dtype=np.float32)

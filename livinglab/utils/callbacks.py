@@ -32,6 +32,9 @@ class LivingLabCallback(BaseCallback):
             'ramping': 'Ramping [kWh]',
             'avg_daily_peak': 'Average Daily Peak [kWh]',
             'avg_global_peak': 'Average Global Peak [kWh]',
+            'tot_electricity_consumption_cost': 'Total Electricity Consumption Cost [€/kWh]',
+            'avg_hourly_electricity_consumption_cost': 'Average Hourly Electricity Consumption Cost [€/kWh]',
+            'avg_daily_electricity_consumption_cost': 'Average Daily Electricity Consumption Cost [€/kWh]',
             'tot_electricity_consumption': 'Total Electricity Consumption [kWh]',
             'avg_hourly_electricity_consumption': 'Average Hourly Electricity Consumption [kWh]',
             'avg_daily_electricity_consumption': 'Average Daily Electricity Consumption [kWh]',
@@ -44,6 +47,8 @@ class LivingLabCallback(BaseCallback):
             'tot_energy_from_battery': 'Total Battery Energy Balance [kWh]',
             'avg_hourly_energy_from_battery': 'Average Hourly Battery Energy Balance [kWh]',
             'avg_daily_energy_from_battery': 'Average Daily Battery Energy Balance [kWh]',
+            'air_energy_fraction': 'Air-source Thermal Energy Fraction [%]',
+            'water_energy_fraction': 'Ground-source Thermal Energy Fraction [%]'
         }
         assert not (eval_freq > 0 and eval_env is None), "No environment is provided for evaluation."
         assert not (eval_freq == 0 and hpo_trial is not None), "Trying to set an Optuna trial without evaluation."

@@ -1,5 +1,6 @@
 # SB3
 import stable_baselines3 as sb3
+from stable_baselines3.common.noise import OrnsteinUhlenbeckActionNoise
 
 # Utils
 import os
@@ -7,6 +8,7 @@ import yaml
 import wandb
 import argparse
 import warnings; warnings.filterwarnings('ignore')
+import numpy as np
 from datetime import datetime
 
 # LivingLab imports
@@ -55,14 +57,18 @@ def main(args):
     if args.exp_cfgs_path is not None:
         with open(args.exp_cfgs_path, 'r') as f:
             exp_cfgs = yaml.safe_load(f)
+
+    env_cfgs = exp_cfgs['env_cfgs'] if exp_cfgs is not None else None
+    env_cfgs = args.env_cfgs if args.env_cfgs is not None else env_cfgs
+    assert env_cfgs is not None, f"No environment configuration provided."
     
     # 3. Initialize training and evaluation environment
     train_env = LivingLabEnv.from_json( 
-        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs'],
+        config=env_cfgs,
         update={'seed': args.seed}
     )
     eval_env = LivingLabEnv.from_json( 
-        config=args.env_cfgs if exp_cfgs is None else exp_cfgs['env_cfgs'],
+        config=env_cfgs,
         update={'seed': args.seed}
     )
     if args.render:
@@ -91,6 +97,20 @@ def main(args):
             seed=args.seed
         )
     else:
+        hyperparams = exp_cfgs['params']
+        target_entropy_scale = hyperparams.pop('target_entropy_scale', None)
+        if target_entropy_scale is not None:
+            hyperparams.update({
+                'target_entropy': target_entropy_scale * -train_env.action_space.shape[0]
+            })
+        action_noise_sigma = hyperparams.pop('action_noise_sigma', None)
+        if action_noise_sigma is not None:
+            hyperparams.update({
+                'action_noise': OrnsteinUhlenbeckActionNoise(
+                    mean=np.zeros(train_env.action_space.shape[0]),
+                    sigma=action_noise_sigma*np.ones(train_env.action_space.shape[0]),
+                )
+            })
         agent = model(
             policy='MlpPolicy',
             env=NormalizedSpaceWrapper(train_env),

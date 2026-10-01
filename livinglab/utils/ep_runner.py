@@ -100,6 +100,16 @@ class EnergyPlusRunner:
         return self._rp_start, self._rp_end
 
     @property
+    def rp_start(self) -> float:
+        """Run period starting date."""
+        return self._rp_start
+
+    @property
+    def rp_end(self) -> float:
+        """Run period ending date."""
+        return self._rp_end
+
+    @property
     def noise_std(self) -> float:
         """Standard deviation of the gaussian noise to introduce into variable readings."""
         return self._noise_std
