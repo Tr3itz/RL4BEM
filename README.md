@@ -2,7 +2,7 @@
 Official repository of "Benchmarking Reinforcement Learning for Multi-source HVAC Control and Building Energy Management".
 
 <div align="center">
-    <img src="misc/LivingLabBenchmark-structure_v1-5.png" width="1000">
+    <img src="misc/LivingLabBenchmark-structure.png" width="1000">
 </div>
 
 ## 1 ⚙️ Installation
