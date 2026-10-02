@@ -391,7 +391,7 @@ class EnergyPlusService:
         ghi = np.asarray(ghi, dtype=np.float32)
         
         # Calclculate surface level temperature
-        ground_surface_temperature = t_air + (alpha + ghi) / h_e
+        ground_surface_temperature = t_air + (alpha*ghi) / h_e
         return ground_surface_temperature
 
     def _set_run_period(self, rp_start: Optional[Mapping[str, int]], rp_end: Optional[Mapping[str, int]]):
