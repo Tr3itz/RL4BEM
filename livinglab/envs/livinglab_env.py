@@ -610,12 +610,14 @@ class LivingLabEnv(gym.Env, Environment):
         ----------
         :return: a tuple containing next state observations, reward, termination signal and an info dictionary.
         :rtype: Tuple[np.ndarray, float, bool, bool, Mapping[str, Any]]
-        """ 
+        """
+        assert len(action) == self.action_space.low.shape[0], \
+            f"Input action deos not match the environment's action space. Input: {len(action)} != Required: {self.action_space.low.shape[0]}" 
         if isinstance (action, np.ndarray):
             action = action.tolist()
 
-        # Apply action
-        self.apply_actions(actions=action)
+        # Update the energy model w.r.t. actions
+        self.update_energy_model(actions=action)
 
         sub_obs = []
         for _ in range(self.ep_service.timesteps_per_hour // self.controls_per_hour):
@@ -623,7 +625,7 @@ class LivingLabEnv(gym.Env, Environment):
             demand = self._thermal_demand[self.episode_time_step] * self.controls_per_hour * 1000 # -> from kWh to W
             self.ep_service.action_queue.put(demand if self.heat_pump.mode == 'heating' else -demand)
             # Retrieve new state from EnergyPlus
-            sub_obs.append(self.observations(include_all=True, periodic_normalization=False, names=True))
+            sub_obs.append(self.observations(include_all=True, periodic_normalization=False, names=True, past=False))
 
         # Take the last sub-hour simulation step observation
         self._latest_obs = {k: sub_obs[-1][k] for k in sub_obs[0].keys()}
@@ -635,24 +637,6 @@ class LivingLabEnv(gym.Env, Environment):
         # Update internal variables
         self._indoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['indoor_dry_bulb_temperature']
         self._outdoor_dry_bulb_temperature[self.episode_time_step] = self._latest_obs['outdoor_dry_bulb_temperature']
-        if self._pv_system is not None:
-           self._net_electricity_consumption[self.episode_time_step] = max(
-               0.0,
-               self._net_electricity_consumption[self.episode_time_step] - self.pv_system.get_solar_generation(
-                    hour=self._latest_obs['hour'],
-                    dom=self._latest_obs['day_of_month'],
-                    month=self._latest_obs['month'],
-                    year=self._latest_obs['year'],
-                    dni=self._latest_obs['direct_normal_irradiance'],
-                    dhi=self._latest_obs['diffuse_horizontal_irradiance'],
-                    ghi=self._latest_obs['global_horizontal_irradiance'],
-                    outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
-                    wind_speed=self._latest_obs['wind_speed'],
-                    latitude=self.ep_service.latitude,
-                    longitude=self.ep_service.longitude
-                )
-            )
-        self._net_electricity_consumption_cost[self.episode_time_step] = self._net_electricity_consumption[self.episode_time_step]*self.pricing.electricity_pricing[self.episode_time_step]
 
         # Advance to the next timestep
         self._next_time_step()
@@ -807,6 +791,7 @@ class LivingLabEnv(gym.Env, Environment):
             include_all: bool=False,
             normalize: bool=False,
             periodic_normalization: Optional[bool]=None,
+            past: bool=True,
             names: bool=False
         ) -> Union[np.ndarray, Mapping[str, int|float]]:
         """
@@ -840,7 +825,7 @@ class LivingLabEnv(gym.Env, Environment):
             assert raw_obs is not None, "None observations in the synchronization queue."
 
         # Update internal simulation variables
-        past_t = max(0, self.episode_time_step-1)
+        past_t = max(0, self.episode_time_step-1) if past else self.episode_time_step
         raw_obs.update({
             'occupant_count': self.occupancy.occupant_count,
             'indoor_dry_bulb_temperature_setpoint': self.thermostat.indoor_dry_bulb_temperature_setpoint,
@@ -1138,7 +1123,7 @@ class LivingLabEnv(gym.Env, Environment):
 
         return low, high
 
-    def apply_actions(self, actions: List[float]):
+    def update_energy_model(self, actions: List[float]):
         """
         Apply actions to the environment and simulate their impact by:
         - updating cooling/heating demand for the next time step;
@@ -1177,7 +1162,7 @@ class LivingLabEnv(gym.Env, Environment):
         # Default action priority
         action_dict: Mapping[str, Tuple[Callable, Any]] = {
             'cooling_demand': (self.update_thermal_demand, (heat_pump_action,)),
-            'heat_pump': (self.update_energy_from_heat_pump, ())
+            'heat_pump': (self.update_energy_from_heat_pump, ()),
         }
         if thermal_battery_action is not None:
             action_dict.update({
@@ -1195,7 +1180,10 @@ class LivingLabEnv(gym.Env, Environment):
         # Apply actions according to the priority
         for key in priority_list:
             func, args = action_dict[key]
-            func(*args)            
+            func(*args)
+
+        # Update system's consumption metrics
+        self.update_system_consumption()      
 
     def update_thermal_demand(self, heat_pump_action: float):
         """
@@ -1274,6 +1262,32 @@ class LivingLabEnv(gym.Env, Environment):
         electricity_consumption = self.heat_pump.get_input_power(output_power=charged_energy, doy=doy, outdoor_dry_bulb_temperature=temperature)
         self.thermal_battery.equivalent_electrical_energy[self.episode_time_step] = electricity_consumption
         self.net_electricity_consumption[self.episode_time_step] += max(electricity_consumption, 0.0)
+
+    def update_system_consumption(self):
+        """Compute the overall system's consumption metrics after updating the energy model."""
+        # Subtract PV generation from total consumption
+        if self._pv_system is not None:
+               self._net_electricity_consumption[self.episode_time_step] = max(
+                   0.0,
+                   self._net_electricity_consumption[self.episode_time_step] - self.pv_system.get_solar_generation(
+                        hour=self._latest_obs['hour'],
+                        dom=self._latest_obs['day_of_month'],
+                        month=self._latest_obs['month'],
+                        year=self._latest_obs['year'],
+                        dni=self._latest_obs['direct_normal_irradiance'],
+                        dhi=self._latest_obs['diffuse_horizontal_irradiance'],
+                        ghi=self._latest_obs['global_horizontal_irradiance'],
+                        outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
+                        wind_speed=self._latest_obs['wind_speed'],
+                        latitude=self.ep_service.latitude,
+                        longitude=self.ep_service.longitude
+                    )
+                )
+
+        # Compute electricity consumption costs
+        self._net_electricity_consumption_cost[self.episode_time_step] = (
+            self._net_electricity_consumption[self.episode_time_step]*self.pricing.electricity_pricing[self.episode_time_step]
+        )
 
     def get_kpis(self) -> Dict[str, float]:
         """
