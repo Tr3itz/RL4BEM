@@ -23,7 +23,7 @@ def inpect_env():
     norm_obs = env.observations(raw_obs=env.latest_obs, normalize=True, periodic_normalization=True, names=True)
     print(f'\nNormalized Observation at time step {env.episode_time_step}:\n{norm_obs}')
 
-    env.step(action=[0.5, 0.5])
+    env.step(action=[0.5, 0.0, 0.5])
 
     obs = env.observations(raw_obs=env.latest_obs, periodic_normalization=False, names=True)
     print(f'\nObservation at time step {env.episode_time_step}:\n{obs}')
@@ -31,7 +31,7 @@ def inpect_env():
     norm_obs = env.observations(raw_obs=env.latest_obs, normalize=True, periodic_normalization=True, names=True)
     print(f'\nNormalized Observation at time step {env.episode_time_step}:\n{norm_obs}')
 
-    env.step(action=[0.5, 0.0])
+    env.step(action=[0.5, 1.0, 0.0])
 
     obs = env.observations(raw_obs=env.latest_obs, periodic_normalization=False, names=True)
     print(f'\nObservation at time step {env.episode_time_step}:\n{obs}')
