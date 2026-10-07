@@ -527,7 +527,8 @@ class LivingLabEnv(gym.Env, Environment):
     @heat_pump.setter
     def heat_pump(self, device: devices.SingleSourceHeatPump):
         assert isinstance(device, devices.SingleSourceHeatPump), f"Invalid Heat Pump assignment. Found {type(device)}."
-        device.kasuda_params = self.ep_service.extract_kasuda_parameters()
+        if device.water_loop is not None:
+            device.water_loop.ka_params = self.ep_service.extract_kasuda_parameters()
         self._heat_pump = device
 
     @thermal_battery.setter
@@ -830,14 +831,11 @@ class LivingLabEnv(gym.Env, Environment):
             'occupant_count': self.occupancy.occupant_count,
             'indoor_dry_bulb_temperature_setpoint': self.thermostat.indoor_dry_bulb_temperature_setpoint,
             'comfort_band': self.thermostat.comfort_band,
-            'underground_temperature': (
-                self.heat_pump.kasuda_underground_temperature(doy=raw_obs['day_of_year'], update=True)
-                if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0
-            ),
+            'underground_temperature': self.heat_pump.get_borehole_temperature(doy=raw_obs['day_of_year'], t=past_t),
             'cop_air': self.heat_pump.get_cop(source_temperature=raw_obs['outdoor_dry_bulb_temperature']),
             'cop_water': (
-                self.heat_pump.get_cop(source_temperature=self.heat_pump.kasuda_underground_temperature(doy=raw_obs['day_of_year']))
-                if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water' else 0.0 
+                self.heat_pump.get_cop(source_temperature=self.heat_pump.get_borehole_temperature(doy=raw_obs['day_of_year'], t=past_t))
+                if self.heat_pump.water_loop is not None else 0.0
             ),
             'electricity_pricing': self.pricing.electricity_pricing[self.episode_time_step],
             'thermal_demand': self._thermal_demand[past_t],
@@ -1011,29 +1009,31 @@ class LivingLabEnv(gym.Env, Environment):
 
                     elif key == 'thermal_demand':
                         if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
-                            water_temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
+                            water_min_temp, water_max_temp = self.heat_pump.water_loop.temperature_bounds(
+                                p_nom=self._heat_pump.nominal_power,
+                                t_target=self._heat_pump.target_temperature,
+                                eta=self._heat_pump.efficiency,
+                                mode=self._heat_pump.efficiency
+                            )
                             air_min_temp = self.ep_service.outdoor_dry_bulb_temperature.min()
                             air_max_temp = self.ep_service.outdoor_dry_bulb_temperature.max()
-                            water_min_temp = water_temps.min()
-                            water_max_temp = water_temps.max()
 
-                            air_temp_range = np.arange(air_min_temp, air_max_temp, step=0.1, dtype=np.float32)
-                            water_temp_range = np.arange(water_min_temp, water_max_temp, step=0.1, dtype=np.float32)
-                            air_cop_range = self.heat_pump.get_cop(source_temperature=air_temp_range)
-                            water_cop_range = self.heat_pump.get_cop(source_temperature=water_temp_range)
+                            air_cop_range = self.heat_pump.get_cop(source_temperature=[air_min_temp, air_max_temp])
+                            water_cop_range = self.heat_pump.get_cop(source_temperature=[water_min_temp, water_max_temp])
                             max_cop = max(air_cop_range.max(), water_cop_range.max())
                         elif self.heat_pump.source == 'water':
-                            temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
-                            min_temp = temps.min()
-                            max_temp = temps.max()
-                            temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
-                            cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
+                            t_min, t_max = self.heat_pump.water_loop.temperature_bounds(
+                                p_nom=self._heat_pump.nominal_power,
+                                t_target=self._heat_pump.target_temperature,
+                                eta=self._heat_pump.efficiency,
+                                mode=self._heat_pump.efficiency
+                            )
+                            cop_range = self.heat_pump.get_cop(source_temperature=[t_min, t_max])
                             max_cop = cop_range.max().item()
                         else:
-                            min_temp = self.ep_service.outdoor_dry_bulb_temperature.min()
-                            max_temp = self.ep_service.outdoor_dry_bulb_temperature.max()
-                            temp_range = np.arange(min_temp, max_temp, step=0.1, dtype=np.float32)
-                            cop_range = self.heat_pump.get_cop(source_temperature=temp_range)
+                            t_min = self.ep_service.outdoor_dry_bulb_temperature.min()
+                            t_max = self.ep_service.outdoor_dry_bulb_temperature.max()
+                            cop_range = self.heat_pump.get_cop(source_temperature=[t_min, t_max])
                             max_cop = cop_range.max().item()
 
                         low[key] = 0.0
@@ -1043,26 +1043,16 @@ class LivingLabEnv(gym.Env, Environment):
                         low[key] = 0.0
                         high[key] = 1.0
 
-                    elif key == 'cop_air':
-                        cop = self.heat_pump.get_cop(source_temperature=self.ep_service.outdoor_dry_bulb_temperature)
-                        low[key] = cop.min()
-                        high[key] = cop.max()
-
-                    elif key == 'cop_water':
-                        if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water':
-                            temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
-                            cop = self.heat_pump.get_cop(source_temperature=temps)
-                            low[key] = cop.min()
-                            high[key] = cop.max()
-                        else:
-                            low[key] = 0.0
-                            high[key] = 1e-6
-
                     elif key == 'underground_temperature':
-                        if isinstance(self.heat_pump, devices.MultiSourceHeatPump) or self.heat_pump.source == 'water':
-                            temps = self.heat_pump.kasuda_underground_temperature(doy=np.arange(1,366))
-                            low[key] = temps.min()
-                            high[key] = temps.max()
+                        if self.heat_pump.water_loop is not None:
+                            t_min, t_max = self.heat_pump.water_loop.temperature_bounds(
+                                p_nom=self._heat_pump.nominal_power,
+                                t_target=self._heat_pump.target_temperature,
+                                eta=self._heat_pump.efficiency,
+                                mode=self._heat_pump.efficiency
+                            )
+                            low[key] = t_min
+                            high[key] = t_max
                         else:
                             low[key] = 0.0
                             high[key] = 1e-6
@@ -1168,6 +1158,10 @@ class LivingLabEnv(gym.Env, Environment):
             action_dict.update({
                 'thermal_battery': (self.update_thermal_battery, (thermal_battery_action,))
             })
+        if self.heat_pump.water_loop is not None:
+            action_dict.update({
+                'water_loop': (self.update_water_loop, ())
+            })
         priority_list = list(action_dict.keys())
     
         # Check priority of `thermal_battery_action`
@@ -1199,6 +1193,7 @@ class LivingLabEnv(gym.Env, Environment):
         self._thermal_demand[self.episode_time_step] = self.heat_pump.get_max_output_power(
             doy=self._latest_obs['day_of_year'],
             outdoor_dry_bulb_temperature=self._latest_obs['outdoor_dry_bulb_temperature'],
+            underground_temperature=self._latest_obs['underground_temperature'],
             max_electric_power=output_power
         )
 
@@ -1208,14 +1203,16 @@ class LivingLabEnv(gym.Env, Environment):
         """
         # Retreive current observations
         demand = self._thermal_demand[self.episode_time_step]
-        temperature = self._latest_obs['outdoor_dry_bulb_temperature']
+        air_temperature = self._latest_obs['outdoor_dry_bulb_temperature']
+        underground_temperature = self._latest_obs['underground_temperature']
         doy=self._latest_obs['day_of_year']
         thermal_battery_output = abs(min(self.energy_from_battery[self.episode_time_step], 0.0))
 
         # Maximum possible heat pump output
         max_hp_output = self.heat_pump.get_max_output_power(
             doy=doy,
-            outdoor_dry_bulb_temperature=temperature, 
+            outdoor_dry_bulb_temperature=air_temperature,
+            underground_temperature=underground_temperature,
             max_electric_power=None
         )        
         assert demand <= max_hp_output, f'[STEP:{self.episode_time_step}] Thermal demand exceeds Heat Pump maximum output ' + \
@@ -1223,7 +1220,12 @@ class LivingLabEnv(gym.Env, Environment):
 
         # Actual Heat Pump output and consumption
         heat_pump_output = min(demand - thermal_battery_output, max_hp_output)
-        electricity_consumption = self.heat_pump.get_input_power(output_power=heat_pump_output, doy=doy, outdoor_dry_bulb_temperature=temperature)
+        electricity_consumption = self.heat_pump.get_input_power(
+            output_power=heat_pump_output, 
+            doy=doy, 
+            outdoor_dry_bulb_temperature=air_temperature,
+            underground_temperature=underground_temperature
+        )
         assert electricity_consumption >= 0.0 or abs(electricity_consumption) < 1e-4, f'[STEP: {self.episode_time_step}] Negative electricity consumption for cooling demand. Found {electricity_consumption}'
 
         # Update
@@ -1241,11 +1243,17 @@ class LivingLabEnv(gym.Env, Environment):
         """
         energy = thermal_battery_action * self.thermal_battery.capacity * self.wh_conversion_ratio
         temperature = self._latest_obs['outdoor_dry_bulb_temperature']
+        underground_temperature = self._latest_obs['underground_temperature']
         doy=self._latest_obs['day_of_year']
 
         # Charge the Thermal Battery via the Heat Pump
         if energy > 0.0:
-            max_hp_output = self.heat_pump.get_max_output_power(doy=doy, outdoor_dry_bulb_temperature=temperature, max_electric_power=None)
+            max_hp_output = self.heat_pump.get_max_output_power(
+                doy=doy, 
+                outdoor_dry_bulb_temperature=temperature,
+                underground_temperature=underground_temperature,
+                max_electric_power=None
+            )
             energy = min(energy, max_hp_output)
 
         # Supply the cooling demand via the Thermal Battery first
@@ -1259,9 +1267,32 @@ class LivingLabEnv(gym.Env, Environment):
         # Compute the required electricity to charge the battery
         # charged_energy = max(self.energy_from_battery[self.episode_time_step], 0.0)
         charged_energy = self.energy_from_battery[self.episode_time_step]
-        electricity_consumption = self.heat_pump.get_input_power(output_power=charged_energy, doy=doy, outdoor_dry_bulb_temperature=temperature)
+        electricity_consumption = self.heat_pump.get_input_power(
+            output_power=charged_energy, 
+            doy=doy, 
+            outdoor_dry_bulb_temperature=temperature,
+            underground_temperature=underground_temperature
+        )
         self.thermal_battery.equivalent_electrical_energy[self.episode_time_step] = electricity_consumption
         self.net_electricity_consumption[self.episode_time_step] += max(electricity_consumption, 0.0)
+
+    def update_water_loop(self):
+        """Exchange the total thermal load generated by `self.heat_pump` with the underground water loop."""
+        source = getattr(self._heat_pump, '_active_source', self.heat_pump.source)
+        assert source is not None, f"Empty Water-to-Air heat pump source value."
+    
+        # Get the toal thermal load
+        if source == 'water':
+            total_thermal_load = self.thermal_demand[self.episode_time_step] + self.energy_from_battery[self.episode_time_step]
+        else:
+            total_thermal_load = 0.0
+
+        # Exhange the total thermal load with the underground loop
+        self.heat_pump.water_loop.exchange(
+            doy=self._latest_obs['day_of_year'],
+            output_power=(total_thermal_load if self.heat_pump.mode == 'cooling' else -total_thermal_load),
+            cop=self.heat_pump.get_cop(source_temperature=self._latest_obs['underground_temperature'])
+        )
 
     def update_system_consumption(self):
         """Compute the overall system's consumption metrics after updating the energy model."""
