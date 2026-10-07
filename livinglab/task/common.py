@@ -173,14 +173,20 @@ class TimeSeriesData(ABC):
         slice_start = df[
             (df['year'] >= self.rp_start['year']) &
             (df['month'] >= self.rp_start['month']) &
-            (df['day'] >= self.rp_start['day'])
+            (
+                (df['month'] > self.rp_start['month']) |
+                (df['day'] >= self.rp_start['day'])
+            )
         ]
 
         # Slice end
         slice_end = slice_start[
             (slice_start['year'] <= self.rp_end['year']) &
             (slice_start['month'] <= self.rp_end['month']) &
-            (slice_start['day'] <= self.rp_end['day'])
+            (
+                (slice_start['month'] < self.rp_end['month']) |
+                (slice_start['day'] <= self.rp_end['day'])
+            )
         ]
 
         return slice_end
