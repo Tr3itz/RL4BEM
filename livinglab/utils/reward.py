@@ -1,7 +1,7 @@
 import numpy as np
 
 from abc import ABC, abstractmethod
-from typing import Any, Optional, Union, Tuple, List, Mapping
+from typing import Any, Optional, Union, List, Mapping
 
 
 class RewardFunction(ABC):
@@ -93,37 +93,20 @@ class NetElectricityCostPenalty(RewardFunction):
         return -reward
 
 
-class MSHPSourcePenaltyFunction(RewardFunction):
+class COPBonusFunction(RewardFunction):
     def __init__(self, env_metadata: Mapping[str, Any]=None):
             super().__init__(env_metadata=env_metadata)
 
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
 
-        # Metadata
-        heat_pump_metadata = self.env_metadata['heat_pump']
-        hp_mode = heat_pump_metadata['mode']
-        nominal_power = heat_pump_metadata['nominal_power']
-        target_temp = heat_pump_metadata['target_temperature'][hp_mode]
-
         # Data
-        active_source = observations['active_source']
-        hp_consumption = observations['energy_from_heat_pump']
-        outdoor_dry_bulb_temperature = observations['outdoor_dry_bulb_temperature']
-        underground_temperature = observations['underground_temperature']
+        ec = observations['net_electricity_consumption']
+        q_hp = observations['thermal_demand']
+        q_th = observations['energy_from_battery']
 
-        # Calculation
-        hp_power_ratio = hp_consumption / nominal_power
-        hp_source_temp = outdoor_dry_bulb_temperature if active_source == 1 else underground_temperature
-        target_temp_delta = (
-            target_temp - hp_source_temp if hp_mode == 'heating' else
-            hp_source_temp - target_temp
-        )
-        worst_temp_delta = max(
-            target_temp - outdoor_dry_bulb_temperature if hp_mode == 'heating' else outdoor_dry_bulb_temperature - target_temp,
-            target_temp - underground_temperature if hp_mode == 'heating' else underground_temperature - target_temp,
-        )
-        
-        return (worst_temp_delta - target_temp_delta)*hp_power_ratio
+        # Reward
+        q_tot = q_hp + q_th
+        return q_tot / max(1e-6, ec)
 
 
 class ThermalBatteryUsageFunction(RewardFunction):
@@ -135,10 +118,8 @@ class ThermalBatteryUsageFunction(RewardFunction):
         # Data
         thermal_demand = observations['thermal_demand']
         energy_from_battery = observations['energy_from_battery']
-        battery_soc = observations['thermal_battery_soc']
-
-        # Reward
-        return -(1 + (thermal_demand - energy_from_battery)*battery_soc)
+        
+        return -np.sign(energy_from_battery)*(thermal_demand-energy_from_battery)
 
 
 class ComfortRewardFunction(RewardFunction):
