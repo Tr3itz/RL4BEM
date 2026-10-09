@@ -2,24 +2,24 @@
     "seed": 42,
     "ep_kwargs": {
         "ep_path": "/opt/EnergyPlusV25-2-0",
-        "building_idf": "/buildings/LivingLabTestEnvelopeV1.idf",
-        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
+        "building_idf": "/buildings/LivingLabRomeEnvelopeV1.idf",
+        "weather_epw": "/weather/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025.epw"
     },
     "controls_per_hour": 1,
     "run_period": {
         "start":{
-            "day": 1,
-            "month": 12,
+            "day": 22,
+            "month": 7,
             "year": 2025
         },
         "end":{
-            "day": 31,
-            "month": 12,
+            "day": 21,
+            "month": 8,
             "year": 2025
         },
         "split": {
-            "day": 23,
-            "month": 12,
+            "day": 13,
+            "month": 8,
             "year": 2025
         }
     },
@@ -41,7 +41,7 @@
             }
         },
         "day_of_week": {
-            "active": true,
+            "active": false,
             "periodic": true,
             "normalization_metadata": {
                 "min": 1,
@@ -105,7 +105,7 @@
             "active": false
         },
         "occupant_count": {
-            "active": true
+            "active": false
         },
         "indoor_dry_bulb_temperature_setpoint": {
             "active": true
@@ -123,7 +123,7 @@
             "active": false
         },
         "electricity_pricing": {
-            "active": true
+            "active": false
         },
         "active_source": {
             "active": true
@@ -135,36 +135,45 @@
             "active": true
         },
         "energy_from_heat_pump": {
-            "active": true
+            "active": false
         },
         "energy_from_battery": {
             "active": true
         },
         "net_electricity_consumption": {
-            "active": false
+            "active": true
         },
         "net_electricity_consumption_cost": {
-            "active": true
+            "active": false
         }
     },
     "heat_pump_cfgs": {
         "class": "MultiSourceHeatPump",
         "attributes": {
-            "nominal_power": 2.56,
-            "efficiency": 0.29,
-            "mode": "heating",
-            "tank_depth": 10.0,
-            "soil_alpha": 0.052,
+            "nominal_power": 1.03,
+            "efficiency": 0.25,
+            "mode": "cooling",
             "target_temperature": {
                 "cooling": 8.0,
-                "heating": 50.0
+                "heating": 45.0
+            },
+            "water_loop": {
+                "class": "FiniteLineGroundLoop",
+                "attributes": {
+                    "borehole_depth": 100.0,
+                    "soil_alpha": 0.052,
+                    "soil_conductivity": 2.0,
+                    "borehole_height": 100.0,
+                    "borehole_radius": 0.075,
+                    "borehole_resistance": 0.1
+                }
             }
         }
     },
     "thermal_battery_cfgs": {
         "class": "ThermalBattery",
         "attributes": {
-            "capacity": 4.0,
+            "capacity": 2.0,
             "efficiency": 0.95,
             "loss_coef": 1e-05
         }
@@ -177,27 +186,27 @@
                 {
                     "start": 1,
                     "end": 7,
-                    "setpoint": 16.0
+                    "setpoint": 25.0
                 },
                 {
                     "start": 8,
                     "end": 14,
-                    "setpoint": 21.0
+                    "setpoint": 23.0
                 },
                 {
                     "start": 15,
                     "end": 16,
-                    "setpoint": 16.0
+                    "setpoint": 25.0
                 }, 
                 {
                     "start": 17,
                     "end": 20,
-                    "setpoint": 21.0
+                    "setpoint": 23.0
                 },
                 {
                     "start": 21,
                     "end": 24,
-                    "setpoint": 16.0
+                    "setpoint": 25.0
                 }
             ]
         }
@@ -245,11 +254,11 @@
         "class": "ComposeRewardFunction",
         "attributes": {
             "functions": [
-                {"class": "OccupantAwareComfortRewardFunction"},
-                {"class": "NetElectricityCostPenalty"},
-                {"class": "MSHPSourcePenaltyFunction"}
+                {"class": "ComfortRewardFunction"},
+                {"class": "COPBonusFunction"},
+                {"class": "ThermalBatteryUsageFunction"}
             ],
-            "coefficients": [1.0, 1000.0, 1.0]
+            "coefficients": [1.0, 10.0, 1.0]
         }
     }
 }
