@@ -38,13 +38,22 @@ class ResponsiveRBC(BaseRBC):
 
     # Set of rules
     DEFAULT_RULES = {
-        'heat_pump_over_band': 0.32,
-        'heat_pump_under_band': 0.25,
-        'heat_pump_over_setpoint': 0.046,
-        'heat_pump_under_setpoint': 0.068,
-        'thermal_battery_charge_rate': 0.71,
-        'thermal_battery_discharge_rate': 0.71,
-        'electricity_pricing_threshold': 0.71
+        'heating': {    
+            'heat_pump_over_band': 0.67,
+            'heat_pump_under_band': 0.75,
+            'heat_pump_over_setpoint': 0.25,
+            'heat_pump_under_setpoint': 0.86,
+            'thermal_battery_charge_rate': 0.93,
+            'thermal_battery_discharge_rate': 0.79
+        },
+        'cooling': {
+            'heat_pump_over_band': 0.69,
+            'heat_pump_under_band': 0.92,
+            'heat_pump_over_setpoint': 0.35,
+            'heat_pump_under_setpoint': 0.30,
+            'thermal_battery_charge_rate': 0.67,
+            'thermal_battery_discharge_rate': 0.48
+        }
     }
     
     def __init__(self, env_metadata: Mapping[str, Any], action_map: Mapping[str, List[float]]={}):
@@ -59,8 +68,9 @@ class ResponsiveRBC(BaseRBC):
 
     @action_map.setter
     def action_map(self, map: Mapping[str, float]):
-        assert all(k in self.DEFAULT_RULES.keys() for k in map.keys()), f"Invalid action map schema: required={self.DEFAULT_RULES.keys()} != setting={map.keys()}."
-        self._action_map = {k: map.get(k, v) for k, v in self.DEFAULT_RULES.items()}
+        assert all(k in self.DEFAULT_RULES[self.env_metadata['heat_pump']['mode']].keys() for k in map.keys()), \
+            f"Invalid action map schema: required={self.DEFAULT_RULES[self.env_metadata['heat_pump']['mode']].keys()} != setting={map.keys()}."
+        self._action_map = {k: map.get(k, v) for k, v in self.DEFAULT_RULES[self.env_metadata['heat_pump']['mode']].items()}
 
     def predict(self, obs: Mapping[str, Any], action_names: bool=False):
         actions = {}
@@ -72,13 +82,12 @@ class ResponsiveRBC(BaseRBC):
         underground_temperature = obs['underground_temperature']
         comfort_band = obs['comfort_band']
         occupant_count = obs['occupant_count']
-        electricity_pricing = obs['electricity_pricing']
 
         # Metadata
         hp_mode = self.env_metadata['heat_pump']['mode']
         hp_target = self.env_metadata['heat_pump']['target_temperature'][hp_mode]
         hp_source = self.env_metadata['heat_pump']['source']
-        max_pricing = self.env_metadata['electricity_pricing']['max']
+        battery_available = len(self.env_metadata['thermal_battery']) > 0
         temp_delta = indoor_dry_bulb_temperature - indoor_temperature_setpoint
 
         # Heat pump action
@@ -107,11 +116,16 @@ class ResponsiveRBC(BaseRBC):
             actions['source'] = 1 if air_delta <= water_delta else 0 
 
         # Thermal Battery action
-        if len(self.env_metadata['thermal_battery']) > 0:     
-            electricity_pricing_threshold = self.action_map['electricity_pricing_threshold'] * max_pricing
-            if electricity_pricing <= electricity_pricing_threshold:
-                actions['thermal_battery'] = -self.action_map['thermal_battery_discharge_rate']
+        if battery_available:     
+            if hp_mode == 'heating':
+                actions['thermal_battery'] = (
+                    self.action_map['thermal_battery_charge_rate'] if temp_delta >= 0
+                    else -self.action_map['thermal_battery_discharge_rate']
+                )
             else:
-                actions['thermal_battery'] = self.action_map['thermal_battery_charge_rate']
+                actions['thermal_battery'] = (
+                    self.action_map['thermal_battery_charge_rate'] if temp_delta <= 0.0
+                    else -self.action_map['thermal_battery_discharge_rate']
+                )
 
         return actions if action_names else list(actions.values())
