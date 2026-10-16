@@ -287,19 +287,6 @@ class FiniteLineGroundLoop(BaseGroundLoop):
         temperature = self.kasuda_undisturbed_temperature(doy=doy)
         t_min, t_max = float(temperature.min()), float(temperature.max())
 
-        # TODO: fix maximum swing simulation
-        # Maximum CoP
-        # t_source = t_max if mode == 'heating' else t_min
-        # gap = (t_target - t_source) if mode == 'heating' else (t_source - t_target)
-        # cop = min(eta * (t_target + 273.15) / max(gap, 1e-6), 20.0)
-
-        # Largest ground load magnitude
-        # max_ground_load = p_nom * max(cop - 1.0, 0.0) if mode == 'heating' else p_nom * (cop + 1.0)
-        # q_max = 1000.0 * max_ground_load / self.borehole_height
-        # swing = q_max * (self.cumulative_response + self.borehole_resistance)
-
-        # return (t_min - swing, t_max) if mode == 'heating' else (t_min, t_max + swing)
-
         return (-t_max, t_max) if mode == 'heating' else (t_min, 2*t_max)
     
     def get_metadata(self) -> Mapping[str, Any]:
