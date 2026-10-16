@@ -55,7 +55,7 @@ RL4BEM/
 │   ├── search_rbc.py/          # Script for HyperParameter Optimization of RBC controller
 │   ├── train.py/               # Training (using StableBaselines 3 RL library)
 │   └── eval.py/                # Evaluation (using StableBaselines 3 RL library)
-├── rl4bem/                  # Main environment package             
+├── rl4bem/                     # Main environment package             
 │   ├── base.py                 # Base classes definition
 │   ├── envs/
 │   │   └── livinglab_env.py    # Core Gymnasium environment loop
