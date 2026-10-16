@@ -173,9 +173,10 @@
     "thermal_battery_cfgs": {
         "class": "ThermalBattery",
         "attributes": {
-            "capacity": 2.0,
+            "capacity": 1.03,
             "efficiency": 0.95,
-            "loss_coef": 1e-05
+            "loss_coef": 1e-05,
+            "initial_soc": 1.0
         }
     },
     "thermostat_cfgs": {
