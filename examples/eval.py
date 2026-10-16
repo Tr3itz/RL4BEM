@@ -3,6 +3,7 @@ import stable_baselines3 as sb3
 
 # Utils
 import os
+import yaml
 import wandb
 import argparse
 import warnings; warnings.filterwarnings('ignore')
@@ -49,9 +50,10 @@ def parse_arguments():
 
     # Experiment configs
     parser.add_argument('--model_path', type=str, nargs='?', help="Path to the default experiment configurations")
+    parser.add_argument('--rbc_action_map', type=str, nargs='?', help="Path to the RBC actions")
 
     # LivingLab configs
-    parser.add_argument('--env_cfgs', type=str, default='../config/eval/with_battery/heating_1hr_step.json', help="Path to JSON configuration file of the evaluation environment")
+    parser.add_argument('--env_cfgs', type=str, default='../config/envs/livinglab_rome_mshp.json', help="Path to JSON configuration file of the evaluation environment")
 
     # RL configs
     parser.add_argument('--control_type', type=str, default='rl', choices=['rl', 'rbc'], help="Control type")
@@ -93,7 +95,11 @@ def eval(args: argparse.Namespace):
     elif args.control_type == 'rbc':
         rbc_type = getattr(rbc, args.algo, None)
         assert rbc_type is not None, f"Unknown rule-based agent {args.algo}."
-        agent = rbc_type(env=env)
+        assert os.path.exists(args.rbc_action_map), f"No action map found @ {args.rbc_action_map}."
+        with open(args.rbc_action_map, 'r') as f:
+            fc = yaml.safe_load(f)
+            action_map = fc['params']
+        agent = rbc_type(env_metadata=env.env_metadata, action_map=action_map)
 
     # 3. (Optional) Initialize wandb run
     if args.wandb:
@@ -107,9 +113,9 @@ def eval(args: argparse.Namespace):
     # 4. Loop the environment
     if args.control_type == 'rl':
         env = NormalizedSpaceWrapper(env=env)
-        info = env.evaluate(policy=agent)
+        info = env.evaluate(policy=agent, extract_fn=lambda x: x[0], deterministic=True)
     else:
-        info = agent.run()
+        info = env.evaluate(policy=agent, names=True)
     reward = info['reward']['sum']
     kpis = info['kpis']
 

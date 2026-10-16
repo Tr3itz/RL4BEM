@@ -1,0 +1,63 @@
+# Utils
+import numpy as np
+from typing import Any, Optional, List, Mapping
+
+# RL4BEM
+from livinglab.task.common import Schedule
+
+
+class SimpleThermostat(Schedule):
+    """
+    Simple thermostat class, representing a static user-defined daily indoor dry-bulb temperature setpoint.
+
+    Parameters
+    ----------
+    :param schedule_metadata: User-defined static daily setpoint.
+    :type schedule_metadata: List[Mapping[str, Any]]
+    :param comfort_band: Maximum accepted setpoint comfort difference (+/-) [°C] (default is 2.0).
+    :type comfort_band: Optional[float]
+    :param kwargs: Keyword arguments for `livinglab.base.Environment` initialization.
+    :type kwargs: Mapping[str, Any]
+
+    NOTE
+    ----------
+    The schema of `schedule` is:
+    ```
+    [
+        {
+            "start": <start_hour>,
+            "end": <end_hour>,
+            "setpoint": <setpoint>
+        },
+        ...
+    ]
+    ```
+    """
+    def __init__(self, schedule_metadata: List[Mapping[str, Any]], comfort_band: Optional[float]=None, **kwargs: Mapping[str, Any]):
+        super().__init__(schedule_metadata=schedule_metadata, **kwargs)
+
+        # Setpoint and comfort band
+        self.schedule_metadata = schedule_metadata
+        self.schedule = self._build_habit(key='setpoint')
+        self.comfort_band = comfort_band
+
+    @property
+    def indoor_dry_bulb_temperature_setpoint(self) -> float:
+        """User-defined temperature setpoint at the current `self.episode_time_step`."""
+        return self._schedule[self.episode_time_step]
+
+    @property
+    def comfort_band(self) -> float:
+        """Maximum accepted setpoint comfort difference (+/-) [°C]."""
+        return self._comfort_band
+
+    @comfort_band.setter
+    def comfort_band(self, band: Optional[float]):
+        assert band is None or band >= 0.0, f"Invalid value for the comfort band {band}. Must be >= 0.0."
+        self._comfort_band = band if band is not None else 2.0
+
+    def get_metadata(self) -> Mapping[str, Any]:
+        return {
+            **super().get_metadata(),
+            'comfort_band': self._comfort_band
+        }

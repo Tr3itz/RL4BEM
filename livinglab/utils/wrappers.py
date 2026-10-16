@@ -1,10 +1,12 @@
-import numpy as np
+# Gymnasium
 from gymnasium import spaces
 from gymnasium import Wrapper, ObservationWrapper, ActionWrapper
-from stable_baselines3.common.base_class import BaseAlgorithm
 
-from typing import Any, List, Dict
+# Utils
+import numpy as np
+from typing import Any, Optional, List, Mapping, Dict, Callable
 
+# RL4BEM imports
 from livinglab.envs import LivingLabEnv
 
 
@@ -66,29 +68,43 @@ class NormalizedObservationWrapper(ObservationWrapper):
         assert isinstance(observations, np.ndarray), f'Input `observations` should be a numpy array. Found {type(observations)}.'
         return self.unwrapped.observations(raw_obs=self.unwrapped.latest_obs, normalize=True)
 
-    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+    def evaluate(self, policy: Any, extract_fn: Optional[Callable]=None, **kwargs: Mapping[str, Any]) -> Dict[str, Any]:
         """
-        Rollout an evaluation of the wrapped environment episode given a `policy`.
-    
+        Rollout an evaluation episode given a `policy`.
+        
         Parameters
         ----------
         :param policy: Policy to evaluate
         :type policy: stable_baelines3.common.base_class.BaseAlgorithm
-    
+        :param names: Flag for passing named observations to the policy.
+        :type names: bool
+        :param extract_fn: Function to extract the action signal.
+        :type extract_fn: Optional[Callable]
+        :param kwargs: Keyword arguments to pass to `policy.predict()`
+        :type kwargs: Mapping[str, Any]
+        
         Returns
         ----------
-        :return: `self.env.unwrapped.info` dictionary with evaluation results.
+        :return: `self.info` dictionary with evaluation results.
         :rtype: Dict[str, Any]
+        
+        NOTE
+        ----------
+        The `policy` has to have a method `.predict()` that given an observation returns the corresponding action.
         """
+        assert hasattr(policy, 'predict'), "Policy has no `.predict()` method." 
+        if extract_fn is None:
+            extract_fn = lambda x: x # Identity
     
         # Loop thorugh the environment
         obs, _ = self.reset()
         terminated = False
         while not terminated:
-            action, _ = policy.predict(obs, deterministic=True)
+            action = policy.predict(obs, **kwargs)
+            action = extract_fn(action)
             obs, _, terminated, _ , info = self.step(action)
             
-        return info 
+        return info
 
 
 class NormalizedActionWrapper(ActionWrapper):
@@ -145,26 +161,40 @@ class NormalizedActionWrapper(ActionWrapper):
 
         return transformed_actions
 
-    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+    def evaluate(self, policy: Any, extract_fn: Optional[Callable]=None, **kwargs: Mapping[str, Any]) -> Dict[str, Any]:
         """
-        Rollout an evaluation of the wrapped environment episode given a `policy`.
-    
+        Rollout an evaluation episode given a `policy`.
+        
         Parameters
         ----------
         :param policy: Policy to evaluate
         :type policy: stable_baelines3.common.base_class.BaseAlgorithm
-    
+        :param names: Flag for passing named observations to the policy.
+        :type names: bool
+        :param extract_fn: Function to extract the action signal.
+        :type extract_fn: Optional[Callable]
+        :param kwargs: Keyword arguments to pass to `policy.predict()`
+        :type kwargs: Mapping[str, Any]
+        
         Returns
         ----------
-        :return: `info` dictionary with evaluation results.
+        :return: `self.info` dictionary with evaluation results.
         :rtype: Dict[str, Any]
+        
+        NOTE
+        ----------
+        The `policy` has to have a method `.predict()` that given an observation returns the corresponding action.
         """
+        assert hasattr(policy, 'predict'), "Policy has no `.predict()` method." 
+        if extract_fn is None:
+            extract_fn = lambda x: x # Identity
     
         # Loop thorugh the environment
         obs, _ = self.reset()
         terminated = False
         while not terminated:
-            action, _ = policy.predict(obs, deterministic=True)
+            action = policy.predict(obs, **kwargs)
+            action = extract_fn(action)
             obs, _, terminated, _ , info = self.step(action)
             
         return info 
@@ -191,26 +221,40 @@ class NormalizedSpaceWrapper(Wrapper):
 
         self.env: LivingLabEnv
 
-    def evaluate(self, policy: BaseAlgorithm) -> Dict[str, Any]:
+    def evaluate(self, policy: Any, extract_fn: Optional[Callable]=None, **kwargs: Mapping[str, Any]) -> Dict[str, Any]:
         """
-        Rollout an evaluation of the wrapped environment episode given a `policy`.
-    
+        Rollout an evaluation episode given a `policy`.
+        
         Parameters
         ----------
         :param policy: Policy to evaluate
         :type policy: stable_baelines3.common.base_class.BaseAlgorithm
-    
+        :param names: Flag for passing named observations to the policy.
+        :type names: bool
+        :param extract_fn: Function to extract the action signal.
+        :type extract_fn: Optional[Callable]
+        :param kwargs: Keyword arguments to pass to `policy.predict()`
+        :type kwargs: Mapping[str, Any]
+        
         Returns
         ----------
-        :return: `self.env.unwrapped.info` dictionary with evaluation results.
+        :return: `self.info` dictionary with evaluation results.
         :rtype: Dict[str, Any]
+        
+        NOTE
+        ----------
+        The `policy` has to have a method `.predict()` that given an observation returns the corresponding action.
         """
+        assert hasattr(policy, 'predict'), "Policy has no `.predict()` method." 
+        if extract_fn is None:
+            extract_fn = lambda x: x # Identity
     
         # Loop thorugh the environment
         obs, _ = self.reset()
         terminated = False
         while not terminated:
-            action, _ = policy.predict(obs, deterministic=True)
+            action = policy.predict(obs, **kwargs)
+            action = extract_fn(action)
             obs, _, terminated, _ , info = self.step(action)
             
         return info 

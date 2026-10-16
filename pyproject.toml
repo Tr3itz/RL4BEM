@@ -12,9 +12,11 @@ authors = [{ name = "ISLa Lab" }]
 dependencies = [
     "gymnasium>=0.28.1",
     "numpy>=1.21.0",
+    "optuna",
     "pandas",
     "eppy",
     "pvlib",
+    "pygfunction",
     "wandb",
     "tabulate",
     "ipywidgets",
