@@ -730,7 +730,6 @@ class LivingLabEnv(gym.Env, Environment):
                 time_steps=window
             )
 
-
             # MSHP source history
             cx = fig1.add_subplot(gs[2])
             UtilsFunctions.render_mshp_control(

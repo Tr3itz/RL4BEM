@@ -170,7 +170,7 @@ class UtilsFunctions:
             alpha=0.15,
             label='Comfort band',
         )
-        ax.set_ylabel('Temperature [°C]', fontsize=15)
+        ax.set_ylabel('[°C]', fontsize=15)
         # ax.legend(ncols=3, bbox_to_anchor=(0.825, 1.15), fontsize=15)
 
         # Energy from battery
@@ -257,12 +257,13 @@ class UtilsFunctions:
         :param time_steps: Simulation length
         :type time_steps: int 
         """
+        signal = np.clip(mshp_signal, 0, 1)
         # Heat Pump signal
-        ax.plot(np.zeros(time_steps), color='black', linestyle='--')
-        ax.plot(range(len(mshp_signal)), mshp_signal, linewidth=2.0, color='xkcd:orange')
+        ax.plot(np.zeros(time_steps)+0.5, color='black', linestyle='--')
+        ax.plot(range(len(signal)), signal, linewidth=2.0, color='xkcd:orange')
         ax.fill_between(
             range(time_steps),
-            np.zeros(time_steps),
+            np.zeros(time_steps)+0.5,
             np.ones(time_steps),
             color='xkcd:light purple',
             alpha=0.1,
@@ -270,13 +271,13 @@ class UtilsFunctions:
         )
         ax.fill_between(
             range(time_steps),
+            np.zeros(time_steps)+0.5,
             np.zeros(time_steps),
-            -np.ones(time_steps),
             color='xkcd:baby blue',
             alpha=0.1,
             label='Water'
         )
-        ax.set_ylabel('Source Signal', fontsize=15)
+        # ax.set_ylabel('Source Signal', fontsize=15)
         ax.grid('on')
 
     @staticmethod
