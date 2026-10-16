@@ -25,7 +25,7 @@ def parse_arguments():
     parser.add_argument('--exp_cfgs_path', type=str, nargs='?', help="Path to the default experiment configurations")
 
     # LivingLab configs
-    parser.add_argument('--env_cfgs', type=str, default='../config/envs/livinglab_cnr_padua.json', help="Path to JSON configuration file of the training environment")
+    parser.add_argument('--env_cfgs', type=str, default='../config/envs/livinglab_rome_mahp.json', help="Path to JSON configuration file of the training environment")
 
     # RL configs
     parser.add_argument('--algo', type=str, nargs='?', help="RL Algorithm")

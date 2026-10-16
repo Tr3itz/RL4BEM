@@ -3,7 +3,7 @@ from livinglab.utils.wrappers import NormalizedSpaceWrapper
 
 
 def init_env() -> LivingLabEnv:
-    return LivingLabEnv.from_json(config='../config/envs/livinglab_cnr_padua.json')
+    return LivingLabEnv.from_json(config='../config/envs/livinglab_rome_mshp.json')
 
 
 def inpect_env():
@@ -16,14 +16,13 @@ def inpect_env():
     print(f'Action space:\n{env.action_space}')
     print('##########################')
 
-    _, _ = env.reset()
     obs = env.observations(raw_obs=env.latest_obs, periodic_normalization=False, names=True)
     print(f'\nObservation at time step {env.episode_time_step}:\n{obs}')
 
     norm_obs = env.observations(raw_obs=env.latest_obs, normalize=True, periodic_normalization=True, names=True)
     print(f'\nNormalized Observation at time step {env.episode_time_step}:\n{norm_obs}')
 
-    env.step(action=[0.5, 0.0, 0.5])
+    env.step(action=[1.0, 0.0, 0.5])
 
     obs = env.observations(raw_obs=env.latest_obs, periodic_normalization=False, names=True)
     print(f'\nObservation at time step {env.episode_time_step}:\n{obs}')
@@ -31,7 +30,7 @@ def inpect_env():
     norm_obs = env.observations(raw_obs=env.latest_obs, normalize=True, periodic_normalization=True, names=True)
     print(f'\nNormalized Observation at time step {env.episode_time_step}:\n{norm_obs}')
 
-    env.step(action=[0.5, 1.0, 0.0])
+    env.step(action=[0.5, 1.0, -0.5])
 
     obs = env.observations(raw_obs=env.latest_obs, periodic_normalization=False, names=True)
     print(f'\nObservation at time step {env.episode_time_step}:\n{obs}')
