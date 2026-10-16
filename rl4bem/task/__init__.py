@@ -1,6 +1,6 @@
-from livinglab.task.thermostat import SimpleThermostat
-from livinglab.task.occupancy import SimpleOccupancy
-from livinglab.task.pricing import Pricing
+from rl4bem.task.thermostat import SimpleThermostat
+from rl4bem.task.occupancy import SimpleOccupancy
+from rl4bem.task.pricing import Pricing
 
 __all__ = [
     'SimpleThermostat',

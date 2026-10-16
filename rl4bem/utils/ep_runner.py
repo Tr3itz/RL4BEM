@@ -11,7 +11,7 @@ import numpy as np
 from typing import Any, Optional, Union, Tuple, List, Dict, Mapping
 
 # RL4BEM imports
-from livinglab.utils.functions import UtilsFunctions
+from rl4bem.utils.functions import UtilsFunctions
 
 
 class EnergyPlusService:

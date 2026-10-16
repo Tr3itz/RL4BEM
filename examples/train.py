@@ -12,9 +12,9 @@ import numpy as np
 from datetime import datetime
 
 # LivingLab imports
-from livinglab.envs import LivingLabEnv
-from livinglab.utils.wrappers import NormalizedSpaceWrapper
-from livinglab.utils.callbacks import LivingLabSB3Callback
+from rl4bem.envs import LivingLabEnv
+from rl4bem.utils.wrappers import NormalizedSpaceWrapper
+from rl4bem.utils.callbacks import LivingLabSB3Callback
 
 
 def parse_arguments():

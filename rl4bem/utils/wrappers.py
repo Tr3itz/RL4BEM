@@ -7,7 +7,7 @@ import numpy as np
 from typing import Any, Optional, List, Mapping, Dict, Callable
 
 # RL4BEM imports
-from livinglab.envs import LivingLabEnv
+from rl4bem.envs import LivingLabEnv
 
 
 class NormalizedObservationWrapper(ObservationWrapper):

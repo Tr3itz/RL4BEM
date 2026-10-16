@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Union, Mapping, List, Mapping, Dict
 
 # RL4BEM imports
-from livinglab.base import Environment
+from rl4bem.base import Environment
 
 
 class Schedule(Environment):

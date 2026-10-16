@@ -4,7 +4,7 @@ import pandas as pd
 from abc import abstractmethod
 from typing import Any, Optional, Mapping
 
-from livinglab.base import Device
+from rl4bem.base import Device
 
 
 class BasePV(Device):

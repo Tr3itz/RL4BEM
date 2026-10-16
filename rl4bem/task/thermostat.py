@@ -3,7 +3,7 @@ import numpy as np
 from typing import Any, Optional, List, Mapping
 
 # RL4BEM
-from livinglab.task.common import Schedule
+from rl4bem.task.common import Schedule
 
 
 class SimpleThermostat(Schedule):

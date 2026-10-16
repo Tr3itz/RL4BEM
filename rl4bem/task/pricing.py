@@ -4,7 +4,7 @@ import pandas as pd
 from typing import Any, Mapping
 
 # RL4BEM imports
-from livinglab.task.common import TimeSeriesData
+from rl4bem.task.common import TimeSeriesData
 
 
 class Pricing(TimeSeriesData):

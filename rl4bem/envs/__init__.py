@@ -1,1 +1,1 @@
-from livinglab.envs.livinglab_env import LivingLabEnv
+from rl4bem.envs.livinglab_env import LivingLabEnv

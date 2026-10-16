@@ -9,8 +9,8 @@ import warnings; warnings.filterwarnings('ignore')
 from tabulate import tabulate
 from typing import Any, Dict
 
-from livinglab.envs import LivingLabEnv
-from livinglab.agents.rbc import ResponsiveRBC
+from rl4bem.envs import LivingLabEnv
+from rl4bem.agents.rbc import ResponsiveRBC
 
 
 READABLE_KPIS = {

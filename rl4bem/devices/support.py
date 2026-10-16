@@ -6,7 +6,7 @@ import pygfunction as gt
 from typing import Any, Optional, Union, Iterable, Tuple, Mapping
 
 # RL4BEM imports
-from livinglab.base import Environment 
+from rl4bem.base import Environment 
  
  
 class BaseGroundLoop(Environment):

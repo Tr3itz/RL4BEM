@@ -9,7 +9,7 @@ from collections import defaultdict, deque
 from typing import Dict
 
 # RL4BEM imports
-from livinglab.envs.livinglab_env import LivingLabEnv
+from rl4bem.envs.livinglab_env import LivingLabEnv
 
 
 class LivingLabSB3Callback(BaseCallback):

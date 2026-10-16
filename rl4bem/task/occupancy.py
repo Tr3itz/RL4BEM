@@ -3,7 +3,7 @@ import numpy as np
 from typing import Any, List, Mapping
 
 # RL4BEM imports
-from livinglab.task.common import Schedule
+from rl4bem.task.common import Schedule
 
 
 class SimpleOccupancy(Schedule):

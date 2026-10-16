@@ -1,7 +1,7 @@
 import numpy as np
 from typing import Any, Optional, Mapping
 
-from livinglab.base import Device
+from rl4bem.base import Device
 
 
 class ThermalBattery(Device):

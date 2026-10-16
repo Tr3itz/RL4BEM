@@ -1,5 +1,5 @@
-from livinglab.envs import LivingLabEnv
-from livinglab.utils.wrappers import NormalizedSpaceWrapper
+from rl4bem.envs import LivingLabEnv
+from rl4bem.utils.wrappers import NormalizedSpaceWrapper
 
 
 def init_env() -> LivingLabEnv:

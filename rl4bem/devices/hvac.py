@@ -3,8 +3,8 @@ import numpy as np
 from typing import Any, Optional, Union, Iterable, Mapping
 
 # RL4BEM imports
-from livinglab.base import Device
-from livinglab.devices import support
+from rl4bem.base import Device
+from rl4bem.devices import support
 
 
 class ElectricDevice(Device):

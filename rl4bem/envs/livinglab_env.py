@@ -12,13 +12,13 @@ from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, C
 from typing_extensions import Self
 
 # RL4BEM imports
-from livinglab import devices
-from livinglab.base import Environment
-from livinglab.task import SimpleThermostat, SimpleOccupancy, Pricing
-from livinglab.utils import reward
-from livinglab.utils.ep_runner import EnergyPlusService
-from livinglab.utils.preprocessing import Normalize, PeriodicNormalization
-from livinglab.utils.functions import UtilsFunctions, KPIFunctions
+from rl4bem import devices
+from rl4bem.base import Environment
+from rl4bem.task import SimpleThermostat, SimpleOccupancy, Pricing
+from rl4bem.utils import reward
+from rl4bem.utils.ep_runner import EnergyPlusService
+from rl4bem.utils.preprocessing import Normalize, PeriodicNormalization
+from rl4bem.utils.functions import UtilsFunctions, KPIFunctions
 
 
 class LivingLabEnv(gym.Env, Environment):
