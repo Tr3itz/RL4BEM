@@ -23,19 +23,14 @@ Download a version of [EnergyPlus](https://energyplus.net/downloads) compatible 
 
 ### 1.2 Setup the environment
 We recommend using a [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install/overview) virtual environment.
-
-1. Clone the repository: 
+1. Create and activate a miniconda environment:
     ```bash
-    git clone https://github.com/Tr3itz/LivingLabBenchmark.git
+    conda create -n rl4bem-env python==3.10 -y
+    conda activate rl4bem-env
     ```
-2. Create and activate a miniconda environment:
+3. Setup `RL4BEM`:
     ```bash
-    conda create -n livinglab python==3.10 -y
-    conda activate livinglab
-    ```
-3. Setup `LivingLab`:
-    ```bash
-    cd LivingLabBenchmark/
+    cd RL4BEM/
     pip install -e .
     ```
 
