@@ -91,6 +91,6 @@ cd ./examples
 python eval.py --model_path="<path_to_the_model>" --env_cfgs="<path_to_json_configuration>" --algo="PPO" --seed=1 --render_dir="<path_to_render_directory>" --render_step_freq=<rendering_frequency>
 
 # EXAMPLE: PPO for cooling task using the full system (no `render_dir` renders directly into the path to the model)
-python train.py --model_path="./models/PPO_livinglab_rome_full_system_cooling/seed1/PPO_seed1.zip" \
+python eval.py --model_path="./models/PPO_livinglab_rome_full_system_cooling/seed1/PPO_seed1.zip" \
                 --env_cfgs="../config/envs/livinglab_rome_full_system_cooling.json" --algo="PPO" --seed=1 --render_step_freq=24
 ```
