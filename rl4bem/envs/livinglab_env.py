@@ -33,10 +33,6 @@ class LivingLabEnv(gym.Env, Environment):
     :type base_path: str
     :param ep_kwargs: Keyword arguments for `EnergyPlusRunner` initialization.
     :type ep_kwargs: Mapping[str, Any]
-    :param rp_start: Starting point of EnergyPlus run period (default `None`, the run period of the building IDF file will be used).
-    :type rp_start: Optional[Mapping[str, int]]
-    :param rp_end: Ending point of EnergyPlus run period (default `None`, the run period of the building IDF file will be used).
-    :type rp_end: Optional[Mapping[str, int]]
     :param controls_per_hour: Number of control actions to perform in one hour of simulation (default 1).
     :type controls_per_hour: int
     :param heat_pump_cfgs: Configurations for `HeatPump` initialization.
@@ -84,9 +80,6 @@ class LivingLabEnv(gym.Env, Environment):
             reward_fn: Mapping[str, Any],
             seed: int=42, 
             base_path: str='../data',
-            rp_start: Optional[Mapping[str, int]]=None,
-            rp_end: Optional[Mapping[str, int]]=None,
-            rp_split: Optional[Mapping[str, int]]=None,
             thermal_battery_cfgs: Optional[Mapping[str, Any]]=None,
             pv_sys_cfgs: Optional[Mapping[str, Any]]=None,
             controls_per_hour: int=1,
@@ -105,7 +98,7 @@ class LivingLabEnv(gym.Env, Environment):
             'building_idf': os.path.join(base_path, ep_kwargs['building_idf'].lstrip('/')),
             'weather_epw': os.path.join(base_path, ep_kwargs['weather_epw'].lstrip('/'))
         })
-        self.ep_service = EnergyPlusService(**ep_kwargs, rp_start=rp_start, rp_end=rp_end)
+        self.ep_service = EnergyPlusService(**ep_kwargs)
         assert self.ep_service.timesteps_per_hour >= self.controls_per_hour, \
             f"Number of control actions per hour ({self.controls_per_hour}) is greater than EnergyPlus hourly " + \
             f"simulation steps ({self.ep_service.timesteps_per_hour})"
@@ -115,7 +108,10 @@ class LivingLabEnv(gym.Env, Environment):
         self.episode_length = self.ep_service.simulation_length*self.controls_per_hour
 
         # Calculate the split index
-        self.eval_split_t = self._calculate_split_idx(rp_split=rp_split)
+        self.eval_split_t = ( 
+            None if self.ep_service.rp_split is None else
+            self.ep_service.run_period_in_hours(rp_end=self.ep_service.rp_split)*self.controls_per_hour
+        )
 
         # HVAC and devices
         self.heat_pump = self._load_device(cfgs=heat_pump_cfgs)
@@ -1421,28 +1417,6 @@ class LivingLabEnv(gym.Env, Environment):
             kpis['water_energy_fraction'] = water_frac
 
         return kpis
-
-    def _calculate_split_idx(self, rp_split: Optional[Mapping[str, int]]) -> int:
-        if rp_split is None:
-            return None
-        
-        # Check the soundess of the run period split
-        rp_start, rp_end = self.ep_service.run_period
-        start_day = rp_start['day']
-        start_month = rp_start['month']
-        start_year = rp_start['year']
-        end_day = rp_end['day']
-        end_month = rp_end['month']
-        end_year = rp_end['year']
-        assert (
-            start_year <= rp_split['year'] <= end_year or
-            start_month <= rp_split['month'] <= end_month or
-            start_day < rp_split['day'] < end_day
-        ), f"Invalid run period split: {rp_split}. It does not fall between start={rp_start} and end={rp_end}."
-
-        # Calculate split index
-        hourly_split = UtilsFunctions.run_period_in_hours(start=rp_start, end=rp_split) 
-        return hourly_split*self.controls_per_hour
 
     def _load_device(self, cfgs: Optional[Mapping[str, Any]]):
         # Return None (valid only for `ThermalBattery` and `PVLibSystem`)

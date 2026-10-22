@@ -8,93 +8,10 @@ from calendar import isleap
 from typing import Union, Tuple, List, Mapping
 
 
-DAYS_PER_MONTH = {
-    'regular': np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=np.int32),
-    'leap': np.array([31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=np.int32),
-}
-
-
 class UtilsFunctions:
     """
     Collection of utility functions.
     """
-
-    @staticmethod
-    def run_period_in_hours(start: Mapping[str, int], end: Mapping[str, int]) -> int:
-        """
-        Returns the length of an EnergyPlus run period in hours.
-
-        Parameters
-        ----------
-        :param start: Simulation start information.
-        :type start: Mapping[str, int] 
-        :param end: Simulation end information.
-        :type end: Mapping[str, int] 
-
-        Returns
-        ----------
-        :return: the amount of ours between `start` and `end`.
-        :rtype: int
-        """
-        missing = [
-            k for k in ['day', 'month', 'year']
-            if k not in start.keys() or k not in end.keys()
-        ]
-        assert len(missing) == 0, f'Missing required information {missing} in either `start` or `end`.'
-
-        # Information
-        start_day = start['day']
-        start_month = start['month']
-        start_year = start['year']
-        end_day = end['day']
-        end_month = end['month']
-        end_year = end['year']
-
-        # Sanity check
-        assert (
-            start_year < end_year or
-            start_month < end_month or
-            start_day < end_day
-        ), f"Invalid run period. Simulation starting point comes before the simulation end point."
-
-        # Within-year simulaton
-        if start_year == end_year:
-            # Regular or leap year
-            key = 'regular' if not isleap(start_year) else 'leap'
-            dpm = DAYS_PER_MONTH[key]
-
-            # One month simulation
-            if start_month == end_month:
-                return (end_day - start_day + 1) * 24
-
-            # Duration in days
-            days_period = dpm[start_month-1:end_month].copy()
-            days_period[0] = days_period[0] - start_day + 1
-            days_period[-1] = end_day
-            total_days = days_period.sum()
-
-            return total_days * 24
-
-        # Cross-year simulation
-        else:
-            # Start year
-            start_key = 'regular' if not isleap(start_year) else 'leap'
-            sy_dpm = DAYS_PER_MONTH[start_key][start_month-1:]
-            sy_dpm[0] = sy_dpm[0] - start_day + 1
-            total_hours = sy_dpm.sum()*24
-
-            # Years within
-            for wy in range(start_year+1, end_year):
-                within_key = 'regular' if not isleap(wy) else 'leap'
-                total_hours += DAYS_PER_MONTH[within_key].sum()*24
-
-            # End year
-            end_key = 'regular' if not isleap(end_year) else 'leap'
-            ey_dpm = DAYS_PER_MONTH[end_key][:end_month]
-            ey_dpm[-1] = end_day
-            total_hours += ey_dpm.sum()*24
-
-            return total_hours
 
     @staticmethod
     def hourly_freq_array(arr: np.ndarray, freq: int) -> np.ndarray:
