@@ -4,8 +4,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 
 # Utils
-from calendar import isleap
-from typing import Union, Tuple, List, Mapping
+from typing import Union, Tuple, List
 
 
 class UtilsFunctions:
