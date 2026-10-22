@@ -1,12 +1,24 @@
 # Utils
-import numpy as np
+from abc import ABC, abstractmethod
 from typing import Any, List, Mapping
 
 # RL4BEM imports
 from rl4bem.task.common import Schedule
 
 
-class SimpleOccupancy(Schedule):
+class Occupancy(ABC):
+    """
+    Base occupancy class.
+    """
+
+    @property
+    @abstractmethod
+    def occupant_count(self) -> float:
+        """Number of occupants."""
+        pass
+
+
+class SimpleOccupancy(Occupancy, Schedule):
     """
     Simple occupancy class representing daily building's occupacy habits.
 
@@ -32,15 +44,11 @@ class SimpleOccupancy(Schedule):
     ```
     """
     def __init__(self, schedule_metadata: List[Mapping[str, Any]], **kwargs: Mapping[str, Any]):
-        super().__init__(
-            schedule_metadata=schedule_metadata,  
-            **kwargs
-        )
+        Schedule.__init__(self, schedule_metadata=schedule_metadata, **kwargs)
 
         # Occupancy
         self.schedule = self._build_habit(key='occupant_count')
 
     @property
     def occupant_count(self) -> float:
-        """Number of occupants at the current `self.episode_timestep`."""
         return self._schedule[self.episode_time_step]

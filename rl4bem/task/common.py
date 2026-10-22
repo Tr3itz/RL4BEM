@@ -10,7 +10,7 @@ from typing import Any, Union, Mapping, List, Mapping, Dict
 from rl4bem.base import Environment
 
 
-class Schedule(Environment):
+class Schedule(Environment, ABC):
     """
     Base schedule class representing repetitive daily signals.
 
@@ -36,7 +36,7 @@ class Schedule(Environment):
     ```
     """
     def __init__(self, schedule_metadata: List[Mapping[str, Any]], **kwargs: Mapping[str, Any]):
-        super().__init__(**kwargs)
+        Environment.__init__(self, **kwargs)
 
         # Schedule metadata
         self.schedule_metadata = schedule_metadata
@@ -102,7 +102,7 @@ class Schedule(Environment):
         return np.concatenate([daily_habit]*repeats, dtype=np.float32)
 
 
-class TimeSeriesData(ABC):
+class TimeSeriesData(Environment, ABC):
     """
     Generic time series data class.    
     
@@ -113,8 +113,6 @@ class TimeSeriesData(ABC):
     :type rp_start: Mapping[str, int]
     :param rp_end: Run period end.
     :type rp_end: Mapping[str, int]
-    :param freq: Number of values within an hour of simulation.
-    :type freq: int
     :param noise_std: Gaussian noise standard deviation
     :type noise_std: float
     """
@@ -124,15 +122,14 @@ class TimeSeriesData(ABC):
             path: str, 
             rp_start: Mapping[str, Any], 
             rp_end: Mapping[str, Any],
-            freq: int=1,
-            noise_std: float=0.0
-        ):        
+            noise_std: float=0.0,
+            **kwargs
+        ):
+        Environment.__init__(self, **kwargs)   
+
         # Simulation window
         self.rp_start = rp_start
         self.rp_end = rp_end
-
-        # Frequency
-        self.freq = freq
 
         # Gaussian noise std
         self.noise_std = noise_std

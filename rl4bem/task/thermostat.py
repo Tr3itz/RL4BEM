@@ -1,12 +1,30 @@
 # Utils
-import numpy as np
+from abc import ABC, abstractmethod
 from typing import Any, Optional, List, Mapping
 
 # RL4BEM
 from rl4bem.task.common import Schedule
 
 
-class SimpleThermostat(Schedule):
+class Thermostat(ABC):
+    """
+    Base thermostat class for user-defined indoor dry-bulb temperature setpoint and comfort band definition.
+    """
+
+    @property
+    @abstractmethod
+    def indoor_dry_bulb_temperature_setpoint(self) -> float:
+        """User-defined indoor temperature setpoint [°C]."""
+        pass
+
+    @property
+    @abstractmethod
+    def comfort_band(self) -> float:
+        """Maximum accepted setpoint comfort difference (+/-) [°C]."""
+        pass
+    
+
+class SimpleThermostat(Thermostat, Schedule):
     """
     Simple thermostat class, representing a static user-defined daily indoor dry-bulb temperature setpoint.
 
@@ -34,7 +52,7 @@ class SimpleThermostat(Schedule):
     ```
     """
     def __init__(self, schedule_metadata: List[Mapping[str, Any]], comfort_band: Optional[float]=None, **kwargs: Mapping[str, Any]):
-        super().__init__(schedule_metadata=schedule_metadata, **kwargs)
+        Schedule.__init__(self, schedule_metadata=schedule_metadata, **kwargs)
 
         # Setpoint and comfort band
         self.schedule_metadata = schedule_metadata
@@ -43,12 +61,10 @@ class SimpleThermostat(Schedule):
 
     @property
     def indoor_dry_bulb_temperature_setpoint(self) -> float:
-        """User-defined temperature setpoint at the current `self.episode_time_step`."""
         return self._schedule[self.episode_time_step]
 
     @property
     def comfort_band(self) -> float:
-        """Maximum accepted setpoint comfort difference (+/-) [°C]."""
         return self._comfort_band
 
     @comfort_band.setter

@@ -1,13 +1,26 @@
 # Utils
 import numpy as np
 import pandas as pd
+from abc import ABC, abstractmethod
 from typing import Any, Mapping
 
 # RL4BEM imports
 from rl4bem.task.common import TimeSeriesData
 
 
-class Pricing(TimeSeriesData):
+class Pricing(ABC):
+    """
+    Base pricing class.
+    """
+
+    @property
+    @abstractmethod
+    def electricity_pricing(self) -> float:
+        """Price for purchasing unit of electricity [€/kWh]."""
+        pass
+
+
+class TimeSeriesPricing(Pricing, TimeSeriesData):
     """
     Electricity pricing simulation based on a given rate ($/kWh).
     
@@ -29,22 +42,27 @@ class Pricing(TimeSeriesData):
             path: str, 
             rp_start: Mapping[str, Any], 
             rp_end: Mapping[str, Any], 
-            freq: int=1,
-            noise_std: float=0.0
+            noise_std: float=0.0,
+            **kwargs
         ):
-        super().__init__(
+        TimeSeriesData.__init__(
+            self,
             path=path, 
             rp_start=rp_start, 
-            rp_end=rp_end,
-            freq=freq, 
-            noise_std=noise_std
+            rp_end=rp_end, 
+            noise_std=noise_std,
+            **kwargs
         )
+
+    @property
+    def electricity_pricing(self) -> float:
+        return self._electricity_pricing
 
     def _load(self, df: pd.DataFrame):
         sim_data = df.to_dict('list')
 
         # Current electricity pricing
-        self.electricity_pricing = np.repeat(
+        self._electricity_pricing = np.repeat(
             np.array(sim_data['electricity_pricing'], dtype=np.float32), 
-            repeats=self.freq
+            repeats=self.controls_per_hour
         )

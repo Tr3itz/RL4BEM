@@ -14,7 +14,8 @@ from typing_extensions import Self
 # RL4BEM imports
 from rl4bem import devices
 from rl4bem.base import Environment
-from rl4bem.task import SimpleThermostat, SimpleOccupancy, Pricing
+from rl4bem.task import Thermostat, Occupancy, Pricing
+from rl4bem.task import SimpleThermostat, SimpleOccupancy, TimeSeriesPricing
 from rl4bem.utils import reward
 from rl4bem.utils.ep_runner import EnergyPlusService
 from rl4bem.utils.preprocessing import Normalize, PeriodicNormalization
@@ -57,31 +58,20 @@ class LivingLabEnv(gym.Env, Environment):
     References
     ----------
     [1]
-
-    NOTE
-    ----------
-    The schema of `rp_start`/`rp_end` is:
-    ```
-    {
-        "day": <run_period_day>,
-        "month": <run_period_month>,
-        "year": <run_period_year>
-    }
-    ```
     """
     def __init__(
             self,
-            ep_kwargs: Mapping[str, Any],
+            ep_kwargs: Union[EnergyPlusService, Mapping[str, Any]],
             active_observations: Iterable[str],
-            heat_pump_cfgs: Mapping[str, Any],
-            thermostat_cfgs: Mapping[str, Any],
-            occupancy_cfgs: Mapping[str, Any],
-            pricing: str,
-            reward_fn: Mapping[str, Any],
+            heat_pump_cfgs: Union[devices.SingleSourceHeatPump, Mapping[str, Any]],
+            thermostat_cfgs: Union[Thermostat, Mapping[str, Any]],
+            occupancy_cfgs: Union[Occupancy, Mapping[str, Any]],
+            pricing: Union[Pricing, str],
+            reward_fn: Union[reward.RewardFunction, Mapping[str, Any]],
             seed: int=42, 
             base_path: str='../data',
-            thermal_battery_cfgs: Optional[Mapping[str, Any]]=None,
-            pv_sys_cfgs: Optional[Mapping[str, Any]]=None,
+            thermal_battery_cfgs: Optional[Union[devices.SingleSourceHeatPump, Mapping[str, Any]]]=None,
+            pv_sys_cfgs: Optional[Union[devices.PVLibSystem, Mapping[str, Any]]]=None,
             controls_per_hour: int=1,
             inactive_observations: Iterable[str]=[],
             observations_metadata: Optional[Mapping[str, Iterable[float]]]=None,
@@ -119,13 +109,25 @@ class LivingLabEnv(gym.Env, Environment):
         self.pv_system = self._load_device(cfgs=pv_sys_cfgs)
 
         # Task variables
-        self.thermostat = SimpleThermostat(**thermostat_cfgs.get('attributes', {}),  seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
-        self.occupancy = SimpleOccupancy(**occupancy_cfgs.get('attributes', {}),  seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
-        self.pricing = Pricing(
+        self.thermostat = SimpleThermostat(
+            **thermostat_cfgs.get('attributes', {}),  
+            seed=self._seed, 
+            episode_length=self.episode_length, 
+            controls_per_hour=self.controls_per_hour
+        )
+        self.occupancy = SimpleOccupancy(
+            **occupancy_cfgs.get('attributes', {}),  
+            seed=self._seed, 
+            episode_length=self.episode_length, 
+            controls_per_hour=self.controls_per_hour
+        )
+        self.pricing = TimeSeriesPricing(
             path=os.path.join(base_path, pricing.lstrip('/')), 
             rp_start=self.ep_service.rp_start,
             rp_end=self.ep_service.rp_end,
-            freq=self.controls_per_hour
+            seed=self._seed, 
+            episode_length=self.episode_length, 
+            controls_per_hour=self.controls_per_hour
         ) 
 
         # Observations metadata
@@ -1427,6 +1429,9 @@ class LivingLabEnv(gym.Env, Environment):
         device = cls(**attrs, seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
 
         return device
+
+    # TODO
+    def _load_task_variable(self, var: Any): ...
 
     def _next_time_step(self):
         # Advance all components
