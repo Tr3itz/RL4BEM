@@ -182,11 +182,6 @@ class LivingLabEnv(gym.Env, Environment):
         if update is not None:
             config.update(**update)
 
-        # Manage EnergyPlus run period
-        run_period = config.pop('run_period', {})
-        for key, info in run_period.items():
-            kwargs.update({f'rp_{key}': {**info}})
-
         # Manage observations
         observations_metadata = config.pop('observations_metadata')
         for key, metadata in observations_metadata.items():
