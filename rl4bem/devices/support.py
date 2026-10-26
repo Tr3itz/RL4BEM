@@ -192,7 +192,6 @@ class FiniteLineGroundLoop(BaseGroundLoop):
         
         # gfunction copmutation
         self.n_gfunction_points = n_gfunction_points
-        self.kernel = self._build_kernel()
 
     @property
     def dt(self) -> float:
@@ -202,7 +201,7 @@ class FiniteLineGroundLoop(BaseGroundLoop):
     @property
     def cumulative_response(self) -> float:
         """Wall temperature change after 1 W/m held for the whole episode [K/(W/m)]."""
-        return np.sum(self.kernel[:self.episode_length], dtype=np.float32)
+        return np.sum(self._kernel[:self.episode_length], dtype=np.float32)
 
     @property
     def load_history(self) -> np.ndarray:
@@ -220,14 +219,14 @@ class FiniteLineGroundLoop(BaseGroundLoop):
         if self.episode_time_step <= 0:
             return 0.0
             
-        return np.dot(self._load[:self.episode_time_step], self.kernel[self.episode_time_step - 1::-1]).astype(np.float32)
+        return np.dot(self._load[:self.episode_time_step], self._kernel[self.episode_time_step - 1::-1]).astype(np.float32)
 
     def reset(self):
         super().reset()
         self._load = np.zeros(self.episode_length, dtype=np.float32)
         self._delta_history = np.zeros(self.episode_length, dtype=np.float32)
-        if len(self.kernel) < self.episode_length + 1:
-            self.kernel = self._build_kernel()
+        if not hasattr(self, '_kernel'):
+            self._kernel = self._build_kernel()
 
     def exchange(self, output_power: float, cop: float, doy: float, t: Optional[int]=None, **kwargs):
         """

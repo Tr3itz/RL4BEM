@@ -157,17 +157,17 @@ class SingleSourceHeatPump(ElectricDevice):
         else:
             loop_cls = getattr(support, loop['class'], None)
             loop_kwargs = loop.get('attributes', {})
-            self._water_loop = loop_cls(
-                **loop_kwargs, 
-                seed=self.seed, 
-                episode_length=self.episode_length, 
-                controls_per_hour=self.controls_per_hour
-            )
+            self._water_loop = loop_cls(**loop_kwargs)
 
     def reset(self):
         super().reset()
         self._source_history = np.ones(self.episode_length, dtype=np.float32)
         if self.water_loop is not None:
+            # Set `Environment` kwargs
+            if self._water_loop is not None:
+                self._water_loop.seed = self.seed
+                self._water_loop.episode_length = self.episode_length
+                self._water_loop.controls_per_hour = self.controls_per_hour            
             self._water_loop.reset()
             self._source_history = -self._source_history
 
