@@ -246,7 +246,12 @@
             ]
         }
     },
-    "pricing": "/pricing/ITA_PUN_2025_kWh.csv",
+    "pricing": {
+        "class": "TimeSeriesPricing",
+        "attributes": {
+            "path": "/pricing/ITA_PUN_2025_kWh.csv"
+        }
+    },
     "periodic_normalization": true,
     "reward_fn": {
         "class": "ComposeRewardFunction",
