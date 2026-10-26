@@ -1,4 +1,5 @@
 # Utils
+import numpy as np
 from abc import ABC, abstractmethod
 from typing import Any, List, Mapping
 
@@ -53,4 +54,13 @@ class SimpleOccupancy(Schedule, Occupancy):
 
     @property
     def occupant_count(self) -> float:
+        """Occupant count at the current `self.epiosode_timestep`."""
         return self._schedule[self.episode_time_step]
+
+    @property
+    def value(self) -> float:
+        return self.occupant_count
+
+    @property
+    def variable(self) -> np.ndarray:
+        return self.schedule

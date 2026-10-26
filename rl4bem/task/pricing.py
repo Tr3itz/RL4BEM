@@ -15,7 +15,7 @@ class Pricing(ABC):
 
     @property
     @abstractmethod
-    def electricity_pricing(self) -> float:
+    def electricity_pricing(self) -> np.ndarray:
         """Price for purchasing unit of electricity [€/kWh]."""
         pass
 
@@ -55,8 +55,16 @@ class TimeSeriesPricing(TimeSeriesData, Pricing):
         )
 
     @property
-    def electricity_pricing(self) -> float:
+    def electricity_pricing(self) -> np.ndarray:
         return self._electricity_pricing
+
+    @property
+    def value(self) -> float:
+        return self.electricity_pricing[self.episode_time_step]
+
+    @property
+    def variable(self) -> np.ndarray:
+        return self.electricity_pricing
 
     def _load(self, df: pd.DataFrame):
         sim_data = df.to_dict('list')

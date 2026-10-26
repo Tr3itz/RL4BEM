@@ -1,4 +1,5 @@
 # Utils
+import numpy as np
 from abc import ABC, abstractmethod
 from typing import Any, Optional, List, Mapping
 
@@ -69,6 +70,20 @@ class SimpleThermostat(Schedule, Thermostat):
     @property
     def comfort_band(self) -> float:
         return self._comfort_band
+
+    @property
+    def value(self):
+        return {
+            'indoor_dry_bulb_temperature_setpoint': self.indoor_dry_bulb_temperature_setpoint,
+            'comfort_band': self.comfort_band
+        }
+
+    @property
+    def variable(self):
+        return {
+            'indoor_dry_bulb_temperature_setpoint': self.schedule,
+            'comfort_band': np.array([self.comfort_band]*self.episode_length, dtype=np.float32)
+        }
 
     @comfort_band.setter
     def comfort_band(self, band: Optional[float]):

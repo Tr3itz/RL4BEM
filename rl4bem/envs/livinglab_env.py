@@ -14,7 +14,7 @@ from typing_extensions import Self
 # RL4BEM imports
 from rl4bem import devices, task
 from rl4bem.base import Environment, Device
-from rl4bem.task import Thermostat, Occupancy, Pricing
+from rl4bem.task import TaskVariable, Thermostat, Occupancy, Pricing
 from rl4bem.utils import reward
 from rl4bem.utils.ep_runner import EnergyPlusService
 from rl4bem.utils.preprocessing import Normalize, PeriodicNormalization
@@ -358,13 +358,18 @@ class LivingLabEnv(gym.Env, Environment):
 
     @property
     def thermostat(self) -> Thermostat:
-        """Thermostat for user-defined comfort temperature setpoint."""
+        """Thermostat for user-defined comfort temperature setpoint [°C]."""
         return self._thermostat
 
     @property
     def occupancy(self) -> Occupancy:
         """Daily building's occupancy schedule."""
         return self._occupancy
+
+    @property
+    def pricing(self) -> Pricing:
+        """Electrical energy unitary purchase cost [€/kWh]."""
+        return self._pricing
 
     @property
     def latest_obs(self) -> Mapping[str, float]:
@@ -527,6 +532,11 @@ class LivingLabEnv(gym.Env, Environment):
         assert isinstance(component, Occupancy), f"Invalid occupancy assignment. Found {type(component)}."
         self._occupancy = component
 
+    @pricing.setter
+    def pricing(self, component: Pricing):
+        assert isinstance(component, Pricing), f"Invalid pricing assignment. Found {type(component)}."
+        self._pricing = component
+
     def reset(self, seed: Optional[int]=None, options: Optional[Mapping[str, Any]]=None):
         gym.Env.reset(self, seed=seed)
         Environment.reset(self)
@@ -552,6 +562,7 @@ class LivingLabEnv(gym.Env, Environment):
         # Reset task variables
         self.thermostat.reset()
         self.occupancy.reset()
+        self.pricing.reset()
 
         # Reset internal simulation variables
         self._episode_rewards = np.zeros(self.episode_length, dtype=np.float32)
@@ -1419,12 +1430,12 @@ class LivingLabEnv(gym.Env, Environment):
 
         return device
 
-    def _load_task_variable(self, var: Optional[Union[Environment, Mapping[str, Any]]]):
+    def _load_task_variable(self, var: Optional[Union[TaskVariable, Mapping[str, Any]]]):
         # Return None (valid only for `Occupancy` and `Pricing`)
         if var is None:
             return None
 
-        if not isinstance(var, Environment):
+        if not isinstance(var, TaskVariable):
             # Get variable class
             cls = getattr(task, var['class'], None)
             assert cls is not None, f"Unknown task variable {cls.__name__}. Must be in {task.__all__}."
@@ -1451,6 +1462,7 @@ class LivingLabEnv(gym.Env, Environment):
         self.heat_pump.step()
         self.thermostat.step()
         self.occupancy.step()
+        self.pricing.step()
         if self.thermal_battery is not None:
             self.thermal_battery.step()
 

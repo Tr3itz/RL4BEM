@@ -10,7 +10,32 @@ from typing import Any, Union, Mapping, List, Mapping, Dict
 from rl4bem.base import Environment
 
 
-class Schedule(Environment, ABC):
+class TaskVariable(Environment, ABC):
+    """
+    Base task variable class.
+
+    Parameters
+    ----------
+    :params kwargs: Keyword arguments for `rl4bem.base.Environment` initialization.
+    :type kwargs: Mapping[str, Any]
+    """
+    def __init__(self, **kwargs: Mapping[str, Any]):
+        Environment.__init__(self, **kwargs)
+
+    @property
+    @abstractmethod
+    def value(self) -> Union[float, Mapping[str, float]]:
+        """Task variable value at the current `self.episode_time_step`."""
+        pass
+
+    @property
+    @abstractmethod
+    def variable(self) -> Union[np.ndarray, Mapping[str, np.ndarray]]:
+        """Task variable history."""
+        pass
+
+
+class Schedule(TaskVariable, ABC):
     """
     Base schedule class representing repetitive daily signals.
 
@@ -18,7 +43,7 @@ class Schedule(Environment, ABC):
     ----------
     :param schedule_metadata: Static daily shedule of the signal.
     :type schedule_metadata: List[Mapping[str, Any]]
-    :param kwargs: Keyword arguments for `livinglab.base.Environment` initialization.
+    :param kwargs: Keyword arguments for `rl4bem.base.Environment` initialization.
     :type kwargs: Mapping[str, Any]
 
     NOTE
@@ -36,7 +61,7 @@ class Schedule(Environment, ABC):
     ```
     """
     def __init__(self, schedule_metadata: List[Mapping[str, Any]], **kwargs: Mapping[str, Any]):
-        Environment.__init__(self, **kwargs)
+        TaskVariable.__init__(self, **kwargs)
 
         # Schedule metadata
         self.schedule_metadata = schedule_metadata
@@ -120,7 +145,7 @@ class Schedule(Environment, ABC):
         return np.concatenate([daily_habit]*repeats, dtype=np.float32)
 
 
-class TimeSeriesData(Environment, ABC):
+class TimeSeriesData(TaskVariable, ABC):
     """
     Generic time series data class.    
     
