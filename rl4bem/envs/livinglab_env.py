@@ -12,10 +12,9 @@ from typing import Any, Optional, Union, Iterable, Tuple, List, Mapping, Dict, C
 from typing_extensions import Self
 
 # RL4BEM imports
-from rl4bem import devices
-from rl4bem.base import Environment
+from rl4bem import devices, task
+from rl4bem.base import Environment, Device
 from rl4bem.task import Thermostat, Occupancy, Pricing
-from rl4bem.task import SimpleThermostat, SimpleOccupancy, TimeSeriesPricing
 from rl4bem.utils import reward
 from rl4bem.utils.ep_runner import EnergyPlusService
 from rl4bem.utils.preprocessing import Normalize, PeriodicNormalization
@@ -66,7 +65,7 @@ class LivingLabEnv(gym.Env, Environment):
             heat_pump_cfgs: Union[devices.SingleSourceHeatPump, Mapping[str, Any]],
             thermostat_cfgs: Union[Thermostat, Mapping[str, Any]],
             occupancy_cfgs: Union[Occupancy, Mapping[str, Any]],
-            pricing: Union[Pricing, str],
+            pricing: Union[Pricing, Mapping[str, Any]],
             reward_fn: Union[reward.RewardFunction, Mapping[str, Any]],
             seed: int=42, 
             base_path: str='../data',
@@ -82,11 +81,12 @@ class LivingLabEnv(gym.Env, Environment):
             render_step_freq: int=1
         ):
         super().__init__(seed=seed, controls_per_hour=controls_per_hour)
+        self._base_path = base_path
 
         # EnergyPlus thread runner
         ep_kwargs.update({
-            'building_idf': os.path.join(base_path, ep_kwargs['building_idf'].lstrip('/')),
-            'weather_epw': os.path.join(base_path, ep_kwargs['weather_epw'].lstrip('/'))
+            'building_idf': os.path.join(self._base_path, ep_kwargs['building_idf'].lstrip('/')),
+            'weather_epw': os.path.join(self._base_path, ep_kwargs['weather_epw'].lstrip('/'))
         })
         self.ep_service = EnergyPlusService(**ep_kwargs)
         assert self.ep_service.timesteps_per_hour >= self.controls_per_hour, \
@@ -104,31 +104,14 @@ class LivingLabEnv(gym.Env, Environment):
         )
 
         # HVAC and devices
-        self.heat_pump = self._load_device(cfgs=heat_pump_cfgs)
-        self.thermal_battery = self._load_device(cfgs=thermal_battery_cfgs)
-        self.pv_system = self._load_device(cfgs=pv_sys_cfgs)
+        self.heat_pump = self._load_device(device=heat_pump_cfgs)
+        self.thermal_battery = self._load_device(device=thermal_battery_cfgs)
+        self.pv_system = self._load_device(device=pv_sys_cfgs)
 
         # Task variables
-        self.thermostat = SimpleThermostat(
-            **thermostat_cfgs.get('attributes', {}),  
-            seed=self._seed, 
-            episode_length=self.episode_length, 
-            controls_per_hour=self.controls_per_hour
-        )
-        self.occupancy = SimpleOccupancy(
-            **occupancy_cfgs.get('attributes', {}),  
-            seed=self._seed, 
-            episode_length=self.episode_length, 
-            controls_per_hour=self.controls_per_hour
-        )
-        self.pricing = TimeSeriesPricing(
-            path=os.path.join(base_path, pricing.lstrip('/')), 
-            rp_start=self.ep_service.rp_start,
-            rp_end=self.ep_service.rp_end,
-            seed=self._seed, 
-            episode_length=self.episode_length, 
-            controls_per_hour=self.controls_per_hour
-        ) 
+        self.thermostat = self._load_task_variable(var=thermostat_cfgs)
+        self.occupancy = self._load_task_variable(var=occupancy_cfgs)
+        self.pricing = self._load_task_variable(var=pricing)
 
         # Observations metadata
         self.observations_metadata = observations_metadata
@@ -374,12 +357,12 @@ class LivingLabEnv(gym.Env, Environment):
         return np.zeros(self.episode_length, dtype=np.float32) if self.pv_system is None else self.pv_system.solar_generation
 
     @property
-    def thermostat(self) -> SimpleThermostat:
+    def thermostat(self) -> Thermostat:
         """Thermostat for user-defined comfort temperature setpoint."""
         return self._thermostat
 
     @property
-    def occupancy(self) -> SimpleOccupancy:
+    def occupancy(self) -> Occupancy:
         """Daily building's occupancy schedule."""
         return self._occupancy
 
@@ -535,13 +518,13 @@ class LivingLabEnv(gym.Env, Environment):
         self._pv_system = sys
 
     @thermostat.setter
-    def thermostat(self, component: SimpleThermostat):
-        assert isinstance(component, SimpleThermostat), f"Invalid thermostat assignment. Found {type(component)}."
+    def thermostat(self, component: Thermostat):
+        assert isinstance(component, Thermostat), f"Invalid thermostat assignment. Found {type(component)}."
         self._thermostat = component
 
     @occupancy.setter
-    def occupancy(self, component: SimpleOccupancy):
-        assert isinstance(component, SimpleOccupancy), f"Invalid occupancy assignment. Found {type(component)}."
+    def occupancy(self, component: Occupancy):
+        assert isinstance(component, Occupancy), f"Invalid occupancy assignment. Found {type(component)}."
         self._occupancy = component
 
     def reset(self, seed: Optional[int]=None, options: Optional[Mapping[str, Any]]=None):
@@ -1070,15 +1053,15 @@ class LivingLabEnv(gym.Env, Environment):
 
                     elif key == 'occupant_count':
                         if self.occupancy is not None:
-                            low[key] = self.occupancy.schedule.min().item()
-                            high[key] = self.occupancy.schedule.max().item()
+                            low[key] = self.occupancy.daily_schedule(key='occupant_count').min().item()
+                            high[key] = self.occupancy.daily_schedule(key='occupant_count').max().item()
                         else:
                             low[key] = 0.0
                             high[key] = 1e-6
 
                     elif key == 'indoor_dry_bulb_temperature_setpoint':
-                        low[key] = self.thermostat.schedule.min().item()
-                        high[key] = self.thermostat.schedule.max().item()
+                        low[key] = self.thermostat.daily_schedule(key='setpoint').min().item()
+                        high[key] = self.thermostat.daily_schedule(key='setpoint').max().item()
 
                     elif key == 'comfort_band':
                         low[key] = 0.0
@@ -1415,23 +1398,53 @@ class LivingLabEnv(gym.Env, Environment):
 
         return kpis
 
-    def _load_device(self, cfgs: Optional[Mapping[str, Any]]):
+    def _load_device(self, device: Optional[Union[Device, Mapping[str, Any]]]):
         # Return None (valid only for `ThermalBattery` and `PVLibSystem`)
-        if cfgs is None:
+        if device is None:
             return None
 
-        # Get device class
-        cls = getattr(devices, cfgs['class'], None)
-        assert cls is not None, f"Unknown device class {cls.__name__}. Must be in {devices.__all__}."
+        if not isinstance(device, Device):
+            # Get device class
+            cls = getattr(devices, device['class'], None)
+            assert cls is not None, f"Unknown device class {cls.__name__}. Must be in {devices.__all__}."
 
-        # Instantiate the device
-        attrs = cfgs['attributes']
-        device = cls(**attrs, seed=self._seed, episode_length=self.episode_length, controls_per_hour=self.controls_per_hour)
+            # Instantiate the device
+            attrs = device.get('attributes', {})
+            device = cls(**attrs)
+
+        # Set `Environment` kwargs
+        device.seed = self.seed
+        device.episode_length = self.episode_length
+        device.controls_per_hour = self.controls_per_hour
 
         return device
 
-    # TODO
-    def _load_task_variable(self, var: Any): ...
+    def _load_task_variable(self, var: Optional[Union[Environment, Mapping[str, Any]]]):
+        # Return None (valid only for `Occupancy` and `Pricing`)
+        if var is None:
+            return None
+
+        if not isinstance(var, Environment):
+            # Get variable class
+            cls = getattr(task, var['class'], None)
+            assert cls is not None, f"Unknown task variable {cls.__name__}. Must be in {task.__all__}."
+
+            # Insantiate task variable
+            attrs = var.get('attributes', {})
+            if issubclass(cls, task.TimeSeriesData):
+                attrs.update({
+                    'path': os.path.join(self._base_path, attrs['path'].lstrip('/')), 
+                    'rp_start': self.ep_service.rp_start,
+                    'rp_end': self.ep_service.rp_end
+                })
+            var = cls(**attrs)
+
+        # Set `Environment` kwargs
+        var.seed = self.seed
+        var.episode_length = self.episode_length
+        var.controls_per_hour = self.controls_per_hour
+
+        return var
 
     def _next_time_step(self):
         # Advance all components
