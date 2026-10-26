@@ -24,7 +24,7 @@ class Thermostat(ABC):
         pass
     
 
-class SimpleThermostat(Thermostat, Schedule):
+class SimpleThermostat(Schedule, Thermostat):
     """
     Simple thermostat class, representing a static user-defined daily indoor dry-bulb temperature setpoint.
 
@@ -54,10 +54,13 @@ class SimpleThermostat(Thermostat, Schedule):
     def __init__(self, schedule_metadata: List[Mapping[str, Any]], comfort_band: Optional[float]=None, **kwargs: Mapping[str, Any]):
         Schedule.__init__(self, schedule_metadata=schedule_metadata, **kwargs)
 
-        # Setpoint and comfort band
-        self.schedule_metadata = schedule_metadata
-        self.schedule = self._build_habit(key='setpoint')
+        # Comfort band
         self.comfort_band = comfort_band
+
+    def reset(self):
+        Schedule.reset(self)
+        # Indoor temperature setpoint
+        self.schedule = self._build_habit(key='setpoint')
 
     @property
     def indoor_dry_bulb_temperature_setpoint(self) -> float:

@@ -18,7 +18,7 @@ class Occupancy(ABC):
         pass
 
 
-class SimpleOccupancy(Occupancy, Schedule):
+class SimpleOccupancy(Schedule, Occupancy):
     """
     Simple occupancy class representing daily building's occupacy habits.
 
@@ -46,6 +46,8 @@ class SimpleOccupancy(Occupancy, Schedule):
     def __init__(self, schedule_metadata: List[Mapping[str, Any]], **kwargs: Mapping[str, Any]):
         Schedule.__init__(self, schedule_metadata=schedule_metadata, **kwargs)
 
+    def reset(self):
+        Schedule.reset(self)
         # Occupancy
         self.schedule = self._build_habit(key='occupant_count')
 

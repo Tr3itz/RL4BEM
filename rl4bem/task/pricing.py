@@ -20,7 +20,7 @@ class Pricing(ABC):
         pass
 
 
-class TimeSeriesPricing(Pricing, TimeSeriesData):
+class TimeSeriesPricing(TimeSeriesData, Pricing):
     """
     Electricity pricing simulation based on a given rate ($/kWh).
     

@@ -68,7 +68,34 @@ class Schedule(Environment, ABC):
     @schedule.setter
     def schedule(self, array: Union[List[float], np.ndarray]):
         assert len(array) == self.episode_length, f"Invalid schedule length {len(array)}. Must be equal to the episode length (found {self.episode_length})."
-        self._schedule = np.asarray(array, dtype=np.float32) 
+        self._schedule = np.asarray(array, dtype=np.float32)
+
+    def daily_schedule(self, key: str) -> np.ndarray:
+        """
+        Return `self.schedule_metadata` in `np.ndarray` format.
+
+        Parameters
+        ----------
+        :param key: Key of the variable values to extract from the metadata.
+        :type key: str
+
+        Returns
+        ----------
+        :return: `self.schedule_metadata` in `np.ndarray` format.
+        :rtype: np.ndarray
+        """
+        daily_habit = np.zeros(24, dtype=np.float32)
+        
+        for e in self._schedule_metadata:
+            start = e['start']
+            end = e['end']
+            value = e[key]
+        
+            # Fill daily schedule
+            daily_habit[start-1:end] = value
+
+        return daily_habit
+
 
     def get_metadata(self) -> Dict[str, Any]:
         """
@@ -77,24 +104,15 @@ class Schedule(Environment, ABC):
         Returns
         ----------
         :return: a dictionary with structured infromation about the schedule.
-        :rtype; Dict[str, Any]
+        :rtype: Dict[str, Any]
         """
         return {
             'schedule': self._schedule_metadata
         }
 
     def _build_habit(self, key: str) -> np.ndarray:
-        daily_habit = np.zeros(24, dtype=np.float32)
-
-        for e in self._schedule_metadata:
-            start = e['start']
-            end = e['end']
-            value = e[key]
-
-            # Fill daily schedule
-            daily_habit[start-1:end] = value
-
-        # Repeat each value per controls within an hour
+        # Repeat each value of the daily habit per controls within an hour
+        daily_habit = self.daily_schedule(key=key)
         daily_habit = np.repeat(daily_habit, repeats=self.controls_per_hour)
 
         # Repeat the daily schedules
