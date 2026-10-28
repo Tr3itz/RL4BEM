@@ -3,8 +3,9 @@ import numpy as np
 import pandas as pd
 
 # Utils
+import os
 from abc import ABC, abstractmethod
-from typing import Any, Union, Mapping, List, Mapping, Dict
+from typing import Any, Optional, Union, Mapping, List, Mapping, Dict
 
 # RL4BEM imports
 from rl4bem.base import Environment
@@ -20,13 +21,7 @@ class TaskVariable(Environment, ABC):
     :type kwargs: Mapping[str, Any]
     """
     def __init__(self, **kwargs: Mapping[str, Any]):
-        Environment.__init__(self, **kwargs)
-
-    @property
-    @abstractmethod
-    def value(self) -> Union[float, Mapping[str, float]]:
-        """Task variable value at the current `self.episode_time_step`."""
-        pass
+        super().__init__(**kwargs)
 
     @property
     @abstractmethod
@@ -35,7 +30,7 @@ class TaskVariable(Environment, ABC):
         pass
 
 
-class Schedule(TaskVariable, ABC):
+class Schedule(ABC):
     """
     Base schedule class representing repetitive daily signals.
 
@@ -43,8 +38,6 @@ class Schedule(TaskVariable, ABC):
     ----------
     :param schedule_metadata: Static daily shedule of the signal.
     :type schedule_metadata: List[Mapping[str, Any]]
-    :param kwargs: Keyword arguments for `rl4bem.base.Environment` initialization.
-    :type kwargs: Mapping[str, Any]
 
     NOTE
     ----------
@@ -60,16 +53,22 @@ class Schedule(TaskVariable, ABC):
     ]
     ```
     """
-    def __init__(self, schedule_metadata: List[Mapping[str, Any]], **kwargs: Mapping[str, Any]):
-        TaskVariable.__init__(self, **kwargs)
+    def __init__(self, schedule_metadata: List[Mapping[str, Any]], schedule_length: Optional[int]=None):
+        super().__init__()
 
         # Schedule metadata
         self.schedule_metadata = schedule_metadata
+        self.schedule_length = schedule_length
 
     @property
     def schedule_metadata(self) -> List[Mapping[str, Any]]:
         """Task schedule metadata."""
         return self._schedule_metadata
+
+    @property
+    def schedule_length(self) -> List[Mapping[str, Any]]:
+        """Total timesteps duration ot the schedule."""
+        return self._schedule_length
     
     @property
     def schedule(self) -> np.ndarray:
@@ -90,9 +89,14 @@ class Schedule(TaskVariable, ABC):
 
         self._schedule_metadata = metadata
 
+    @schedule_length.setter
+    def schedule_length(self, length: Optional[int]):
+        assert length is None or (length > 0 and length % 24 == 0), f"Invalid schedule length {length}. Must be > 0 and a multiple of 24."
+        self._schedule_length = length
+
     @schedule.setter
     def schedule(self, array: Union[List[float], np.ndarray]):
-        assert len(array) == self.episode_length, f"Invalid schedule length {len(array)}. Must be equal to the episode length (found {self.episode_length})."
+        assert len(array) == self._schedule_length, f"Invalid schedule length {len(array)}. Must be equal to the episode length (found {self._schedule_length})."
         self._schedule = np.asarray(array, dtype=np.float32)
 
     def daily_schedule(self, key: str) -> np.ndarray:
@@ -135,17 +139,19 @@ class Schedule(TaskVariable, ABC):
             'schedule': self._schedule_metadata
         }
 
-    def _build_habit(self, key: str) -> np.ndarray:
+    def _build_habit(self, key: str, repeats: int) -> np.ndarray:
+        assert repeats >= 1, f"Invalid number of daily shcedule repetitions {repeats}. Must be >= 1."
+
         # Repeat each value of the daily habit per controls within an hour
         daily_habit = self.daily_schedule(key=key)
-        daily_habit = np.repeat(daily_habit, repeats=self.controls_per_hour)
+        daily_habit = np.repeat(daily_habit, repeats=repeats)
 
         # Repeat the daily schedules
-        repeats = self.episode_length // (24*self.controls_per_hour)
+        repeats = self._schedule_length // (24*repeats)
         return np.concatenate([daily_habit]*repeats, dtype=np.float32)
 
 
-class TimeSeriesData(TaskVariable, ABC):
+class TimeSeriesData(ABC):
     """
     Generic time series data class.    
     
@@ -165,10 +171,9 @@ class TimeSeriesData(TaskVariable, ABC):
             path: str, 
             rp_start: Mapping[str, Any], 
             rp_end: Mapping[str, Any],
-            noise_std: float=0.0,
-            **kwargs
+            noise_std: float=0.0
         ):
-        Environment.__init__(self, **kwargs)   
+        super().__init__()
 
         # Simulation window
         self.rp_start = rp_start
@@ -178,11 +183,16 @@ class TimeSeriesData(TaskVariable, ABC):
         self.noise_std = noise_std
 
         # Process simulation DataFrame
-        sim_df = self._load_dataframe(path=path)
-        self._load(df=sim_df)
+        self._df = self._load_dataframe(path=path)
+        self._load(df=self._df)
+
+    @property
+    def df(self) -> pd.DataFrame:
+        """Simulation DataFrame."""
+        return self._df
 
     @abstractmethod
-    def _load(self, df: pd.DataFrame):
+    def _load(self, df: pd.DataFrame, **kwargs):
         """
         Load data from the simulation DataFrame.
 
@@ -207,6 +217,7 @@ class TimeSeriesData(TaskVariable, ABC):
         :return: the DataFrame.
         :rtype: pd.DataFrame
         """
+        assert os.path.exists(path), f"No DataFrame found @ {path}."
         df = pd.read_csv(path, sep=',')
 
         # Slice start

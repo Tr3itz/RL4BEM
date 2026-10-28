@@ -702,9 +702,9 @@ class LivingLabEnv(gym.Env, Environment):
             UtilsFunctions.render_indoor_state(
                 ax=ax, 
                 indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
-                indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
+                indoor_temperature_setpoint=self.thermostat.variable['indoor_dry_bulb_temperature_setpoint'][min_t:max_t], 
                 comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
-                occupant_count=self.occupancy.schedule[min_t:self.episode_time_step],
+                occupant_count=self.occupancy.variable[min_t:self.episode_time_step],
                 time_steps=window
             )
                     
@@ -732,9 +732,9 @@ class LivingLabEnv(gym.Env, Environment):
             UtilsFunctions.render_indoor_state(
                 ax=ax, 
                 indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
-                indoor_temperature_setpoint=self.thermostat.schedule[min_t:max_t], 
+                indoor_temperature_setpoint=self.thermostat.variable['indoor_dry_bulb_temperature_setpoint'][min_t:max_t], 
                 comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
-                occupant_count=self.occupancy.schedule[min_t:self.episode_time_step],
+                occupant_count=self.occupancy.variable[min_t:self.episode_time_step],
                 time_steps=window
             )
             
@@ -1334,8 +1334,8 @@ class LivingLabEnv(gym.Env, Environment):
         # Discomfort
         discomfort, min_temperature_delta, max_temperature_delta, avg_temperature_delta, avg_hot_temperature_delta, avg_cold_temperature_delta = KPIFunctions.discomfort(
             indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[start_t:end_t],
-            occupant_count=self.occupancy.schedule[start_t:end_t] if self.occupancy is not None else 1,
-            indoor_dry_bulb_setpoint=self.thermostat.schedule[start_t:end_t],
+            occupant_count=self.occupancy.variable[start_t:end_t] if self.occupancy is not None else 1,
+            indoor_dry_bulb_setpoint=self.thermostat.variable['indoor_dry_bulb_temperature_setpoint'][start_t:end_t],
             comfort_band=self.thermostat.comfort_band
         )
         kpis['discomfort'] = discomfort[-1]
