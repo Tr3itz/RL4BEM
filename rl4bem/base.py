@@ -1,5 +1,5 @@
 import numpy as np
-from abc import ABC, abstractmethod
+from abc import ABC
 from typing import Any, Optional, Mapping
 
 

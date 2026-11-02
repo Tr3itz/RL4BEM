@@ -3,26 +3,24 @@
     "ep_kwargs": {
         "ep_path": "/opt/EnergyPlusV25-2-0",
         "building_idf": "/buildings/LivingLabPaduaEnvelopeV1.idf",
-        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw"
-    },
-    "controls_per_hour": 1,
-    "run_period": {
-        "start":{
-            "day": 1,
-            "month": 12,
+        "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw",
+        "rp_start": {
+            "day": 22,
+            "month": 7,
             "year": 2025
         },
-        "end":{
-            "day": 31,
-            "month": 12,
+        "rp_end": {
+            "day": 21,
+            "month": 8,
             "year": 2025
         },
-        "split": {
-            "day": 23,
-            "month": 12,
+        "rp_split": {
+            "day": 13,
+            "month": 8,
             "year": 2025
         }
     },
+    "controls_per_hour": 1,
     "observations_metadata": {
         "minute": {
             "active": false,
@@ -148,11 +146,12 @@
         }
     },
     "heat_pump_cfgs": {
-        "class": "MultiSourceHeatPump",
+        "class": "HeatPump",
         "attributes": {
             "nominal_power": 1.03,
             "efficiency": 0.25,
             "mode": "heating",
+            "source": "multi",
             "target_temperature": {
                 "cooling": 8.0,
                 "heating": 45.0
@@ -248,7 +247,12 @@
             ]
         }
     },
-    "pricing": "/pricing/ITA_PUN_2025_kWh.csv",
+    "pricing": {
+        "class": "TimeSeriesPricing",
+        "attributes": {
+            "path": "/pricing/ITA_PUN_2025_kWh.csv"
+        }
+    },
     "periodic_normalization": true,
     "reward_fn": {
         "class": "ComposeRewardFunction",

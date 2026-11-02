@@ -1,13 +1,28 @@
 # Utils
 import numpy as np
 import pandas as pd
+from abc import ABC, abstractmethod
 from typing import Any, Mapping
 
 # RL4BEM imports
-from rl4bem.task.common import TimeSeriesData
+from rl4bem.task.common import TaskVariable, TimeSeriesData
 
 
-class Pricing(TimeSeriesData):
+class Pricing(TaskVariable, ABC):
+    """
+    Base pricing class.
+    """
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    @property
+    @abstractmethod
+    def electricity_pricing(self) -> np.ndarray:
+        """Price for purchasing unit of electricity [€/kWh]."""
+        pass
+
+
+class TimeSeriesPricing(Pricing, TimeSeriesData):
     """
     Electricity pricing simulation based on a given rate ($/kWh).
     
@@ -22,6 +37,8 @@ class Pricing(TimeSeriesData):
     :type freq: int
     :param noise_std: Gaussian noise standard deviation
     :type noise_std: float
+    :param kwargs: Keyword arguments for `rl4bem.base.Environment` initialization.
+    :type kwargs: Mapping[str, Any]
     """
 
     def __init__(
@@ -29,22 +46,40 @@ class Pricing(TimeSeriesData):
             path: str, 
             rp_start: Mapping[str, Any], 
             rp_end: Mapping[str, Any], 
-            freq: int=1,
-            noise_std: float=0.0
+            noise_std: float=0.0,
+            **kwargs
         ):
-        super().__init__(
+        Pricing.__init__(self, **kwargs)
+        TimeSeriesData.__init__(
+            self,
             path=path, 
             rp_start=rp_start, 
-            rp_end=rp_end,
-            freq=freq, 
+            rp_end=rp_end, 
             noise_std=noise_std
         )
 
-    def _load(self, df: pd.DataFrame):
+    @property
+    def electricity_pricing(self) -> np.ndarray:
+        return self._electricity_pricing
+
+    @property
+    def value(self) -> float:
+        return self.electricity_pricing[self.episode_time_step]
+
+    @property
+    def variable(self) -> np.ndarray:
+        return self.electricity_pricing
+
+    def reset(self):
+        super().reset()
+        # Load electricity pricing
+        self._load(df=self.df, repeats=self.controls_per_hour)
+    
+    def _load(self, df: pd.DataFrame, repeats: int=1):
         sim_data = df.to_dict('list')
 
         # Current electricity pricing
-        self.electricity_pricing = np.repeat(
+        self._electricity_pricing = np.repeat(
             np.array(sim_data['electricity_pricing'], dtype=np.float32), 
-            repeats=self.freq
+            repeats=repeats
         )

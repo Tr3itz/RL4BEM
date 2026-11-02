@@ -1,12 +1,27 @@
 # Utils
 import numpy as np
+from abc import ABC, abstractmethod
 from typing import Any, List, Mapping
 
 # RL4BEM imports
-from rl4bem.task.common import Schedule
+from rl4bem.task.common import TaskVariable, Schedule
 
 
-class SimpleOccupancy(Schedule):
+class Occupancy(TaskVariable, ABC):
+    """
+    Base occupancy class.
+    """
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    @property
+    @abstractmethod
+    def occupant_count(self) -> float:
+        """Number of occupants."""
+        pass
+
+
+class SimpleOccupancy(Occupancy, Schedule):
     """
     Simple occupancy class representing daily building's occupacy habits.
 
@@ -14,7 +29,7 @@ class SimpleOccupancy(Schedule):
     ----------
     :param schedule_metadata: Static daily occupancy.
     :type schedule_metadata: List[Mapping[str, Any]]
-    :param kwargs: Keyword arguments for `livinglab.base.Environment` initialization.
+    :param kwargs: Keyword arguments for `rl4bem.base.Environment` initialization.
     :type kwargs: Mapping[str, Any]
 
     NOTE
@@ -32,15 +47,24 @@ class SimpleOccupancy(Schedule):
     ```
     """
     def __init__(self, schedule_metadata: List[Mapping[str, Any]], **kwargs: Mapping[str, Any]):
-        super().__init__(
-            schedule_metadata=schedule_metadata,  
-            **kwargs
-        )
+        Occupancy.__init__(self, **kwargs)
+        Schedule.__init__(self, schedule_metadata=schedule_metadata, schedule_length=self.episode_length)
 
+    def reset(self):
+        super().reset()
         # Occupancy
-        self.schedule = self._build_habit(key='occupant_count')
+        self.schedule = self._build_habit(key='occupant_count', repeats=self.controls_per_hour)
 
     @property
     def occupant_count(self) -> float:
-        """Number of occupants at the current `self.episode_timestep`."""
+        """Occupant count at the current `self.epiosode_timestep`."""
         return self._schedule[self.episode_time_step]
+
+    @property
+    def variable(self) -> np.ndarray:
+        return self.schedule
+
+    @TaskVariable.episode_length.setter
+    def episode_length(self, val: int):
+        TaskVariable.episode_length.fset(self, val)
+        self.schedule_length = val

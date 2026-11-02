@@ -8,10 +8,14 @@ import uuid
 import queue
 import os, sys
 import numpy as np
+from calendar import isleap
 from typing import Any, Optional, Union, Tuple, List, Dict, Mapping
 
-# RL4BEM imports
-from rl4bem.utils.functions import UtilsFunctions
+
+DAYS_PER_MONTH = {
+    'regular': np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=np.int32),
+    'leap': np.array([31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=np.int32),
+}
 
 
 class EnergyPlusService:
@@ -40,6 +44,7 @@ class EnergyPlusService:
             id: Optional[str | int]=None,
             rp_start: Optional[Mapping[str, int]]=None,
             rp_end: Optional[Mapping[str, int]]=None,
+            rp_split: Optional[Mapping[str, int]]=None,
             noise_std: Optional[float]=None
         ):
         # Link to EnergyPlus API
@@ -64,8 +69,8 @@ class EnergyPlusService:
         self._idf_obj = IDF(self._building_idf)
 
         # Run period
-        self._set_run_period(rp_start=rp_start, rp_end=rp_end)
-        self._simulation_length = UtilsFunctions.run_period_in_hours(start=self._rp_start, end=self._rp_end)
+        self._set_run_period(rp_start=rp_start, rp_end=rp_end, rp_split=rp_split)
+        self._simulation_length = self.run_period_in_hours()
 
         # Gaussian noise
         self.noise_std = noise_std
@@ -104,14 +109,19 @@ class EnergyPlusService:
         return self._rp_start, self._rp_end
 
     @property
-    def rp_start(self) -> float:
+    def rp_start(self) -> Mapping[str, int]:
         """Run period starting date."""
         return self._rp_start
 
     @property
-    def rp_end(self) -> float:
+    def rp_end(self) -> Mapping[str, int]:
         """Run period ending date."""
         return self._rp_end
+
+    @property
+    def rp_split(self) -> Mapping[str, int]:
+        """Run period split date."""
+        return self._rp_split
 
     @property
     def noise_std(self) -> float:
@@ -394,7 +404,95 @@ class EnergyPlusService:
         ground_surface_temperature = t_air + (alpha*ghi) / h_e
         return ground_surface_temperature
 
-    def _set_run_period(self, rp_start: Optional[Mapping[str, int]], rp_end: Optional[Mapping[str, int]]):
+    def run_period_in_hours(
+            self, 
+            rp_start: Optional[Mapping[str, int]]=None, 
+            rp_end: Optional[Mapping[str, int]]=None
+        ) -> int:
+        """
+        Returns the length of an EnergyPlus run period in hours.
+
+        Parameters
+        ----------
+        :param start: Simulation start information.
+        :type start: Optional[Mapping[str, int]] 
+        :param end: Simulation end information.
+        :type end: Optional[Mapping[str, int]] 
+
+        Returns
+        ----------
+        :return: the amount of ours between `start` and `end`.
+        :rtype: int
+        """
+        rp_start = self._rp_start if rp_start is None else rp_start
+        rp_end = self._rp_end if rp_end is None else rp_end
+
+        missing = [
+            k for k in ['day', 'month', 'year']
+            if k not in rp_start.keys() or k not in rp_end.keys()
+        ]
+        assert len(missing) == 0, f'Missing required information {missing} in either `start` or `end`.'
+
+        # Information
+        start_day = rp_start['day']
+        start_month = rp_start['month']
+        start_year = rp_start['year']
+        end_day = rp_end['day']
+        end_month = rp_end['month']
+        end_year = rp_end['year']
+
+        # Sanity check
+        assert (
+            start_year < end_year or
+            start_month < end_month or
+            start_day < end_day
+        ), f"Invalid run period. Simulation starting point comes before the simulation end point."
+
+        # Within-year simulaton
+        if start_year == end_year:
+            # Regular or leap year
+            key = 'regular' if not isleap(start_year) else 'leap'
+            dpm = DAYS_PER_MONTH[key]
+
+            # One month simulation
+            if start_month == end_month:
+                return (end_day - start_day + 1) * 24
+
+            # Duration in days
+            days_period = dpm[start_month-1:end_month].copy()
+            days_period[0] = days_period[0] - start_day + 1
+            days_period[-1] = end_day
+            total_days = days_period.sum()
+
+            return total_days * 24
+
+        # Cross-year simulation
+        else:
+            # Start year
+            start_key = 'regular' if not isleap(start_year) else 'leap'
+            sy_dpm = DAYS_PER_MONTH[start_key][start_month-1:]
+            sy_dpm[0] = sy_dpm[0] - start_day + 1
+            total_hours = sy_dpm.sum()*24
+
+            # Years within
+            for wy in range(start_year+1, end_year):
+                within_key = 'regular' if not isleap(wy) else 'leap'
+                total_hours += DAYS_PER_MONTH[within_key].sum()*24
+
+            # End year
+            end_key = 'regular' if not isleap(end_year) else 'leap'
+            ey_dpm = DAYS_PER_MONTH[end_key][:end_month]
+            ey_dpm[-1] = end_day
+            total_hours += ey_dpm.sum()*24
+
+            return total_hours
+
+    def _set_run_period(
+            self, 
+            rp_start: Optional[Mapping[str, int]], 
+            rp_end: Optional[Mapping[str, int]],
+            rp_split: Optional[Mapping[str, int]]
+        ):
         # Retrieve run period information from the building IDF
         rp = self._idf_obj.idfobjects['RUNPERIOD'][0]
 
@@ -435,6 +533,16 @@ class EnergyPlusService:
             'month': rp.End_Month,
             'year': rp.End_Year
         }
+
+        # Set and check split run period date
+        self._rp_split = rp_split
+        if self._rp_split is not None:
+            assert (
+                rp.Begin_Year <= rp_split['year'] <= rp.End_Year or
+                rp.Begin_month <= rp_split['month'] <= rp.End_Month or
+                rp.Begin_Day_of_Month < rp_split['day'] < rp.End_Day_of_Month
+            ), f"Invalid run period split: {rp_split}. It does not fall between start={rp_start} and end={rp_end}."
+
 
     def _register_handles(self, state: Any):
         # Observation Handles

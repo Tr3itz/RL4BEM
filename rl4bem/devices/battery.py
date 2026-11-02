@@ -1,10 +1,90 @@
+# Utils
 import numpy as np
+from gymnasium import spaces
 from typing import Any, Optional, Mapping
+from abc import ABC, abstractmethod
 
-from rl4bem.base import Device
+# RL4BEM imports
+from rl4bem.devices.common import ControllableDevice
+from rl4bem.devices.hvac import HVACDevice
 
 
-class ThermalBattery(Device):
+class Battery(ControllableDevice, ABC):
+    """
+    Battery device base class.
+
+    Parameters
+    ----------
+    :param efficiency: Technical efficiency.
+    :type efficiency: float
+    :param capacity: Maximum battery capacity.
+    :type capacity: float
+    :param **kwargs: Keyword argyments for `rl44bem.base.Environment` initialization.
+    :type **kwargs: Mapping[str, Any]
+    """
+    def __init__(self, efficiency: float, capacity: float, **kwargs: Mapping[str, Any]):
+        super().__init__(efficiency=efficiency, **kwargs)
+
+        # Battery capacity
+        self.capacity = capacity
+
+    @property
+    def capacity(self) -> float:
+        """Battery capacity."""
+        return self._capacity
+
+    @capacity.setter
+    def capacity(self, value: float):
+        assert value > 0, f"Invalid battery capacity {value}. Must be > 0."
+        self._capacity = value
+
+    @abstractmethod
+    def action_to_charge(self, action: float, **kwargs) -> float:
+        """
+        Convert action signal to the charged capacity of the battery.
+
+        Parameters
+        ----------
+        :param action: Action signal to convert.
+        :type action: float
+        :param kwargs: Keyword arguments required for conversion.
+        :type kwargs: Mapping[str, Any]
+
+        Returns
+        ----------
+        :return: the charged capacity.
+        :rtype: float
+        """
+        pass
+
+    @abstractmethod
+    def action_to_discharge(self, action: float, **kwargs) -> float:
+        """
+        Convert action signal to the discharged capacity of the battery.
+    
+        Parameters
+        ----------
+        :param action: Action signal to convert.
+        :type action: float
+        :param kwargs: Keyword arguments required for conversion.
+        :type kwargs: Mapping[str, Any]
+
+        Returns
+        ----------
+        :return: the discharged capacity.
+        :rtype: float
+        """
+        pass  
+
+    @abstractmethod
+    def get_metadata(self) -> Mapping[str, Any]:
+        return {
+            **super().get_metadata(),
+            'capacity': self._capacity
+        }
+
+
+class ThermalBattery(Battery):
     """
     Thermal Battery class.
 
@@ -35,17 +115,15 @@ class ThermalBattery(Device):
             max_output_power: Optional[float]=None, 
             **kwargs: Mapping[str, Any]
         ):
-        super().__init__(efficiency=efficiency, **kwargs)
-        self.capacity = capacity
+        super().__init__(efficiency=efficiency, capacity=capacity, **kwargs)
         self.loss_coef = loss_coef
         self.initial_soc = initial_soc
         self.max_input_power = max_input_power
         self.max_output_power = max_output_power
 
     @property
-    def capacity(self) -> float:
-        """Thermal Battery maximum capacity [kW]."""
-        return self._capacity
+    def action_space(self):
+        return spaces.Box(low=-1.0, high=1.0, dtype=np.float32)
     
     @property
     def loss_coef(self) -> float:
@@ -96,13 +174,8 @@ class ThermalBattery(Device):
         
     @property
     def round_trip_efficiency(self) -> float:
-        """Square root of the battery efficiency [kWh]."""
+        """Square root of the battery efficiency."""
         return self._efficiency**0.5
-     
-    @capacity.setter
-    def capacity(self, new_capacity: float):
-        assert new_capacity >= 0, f'Invalid capacity {new_capacity}. Must be >= 0.'
-        self._capacity = new_capacity
 
     @loss_coef.setter
     def loss_coef(self, new_coef: float):
@@ -124,40 +197,44 @@ class ThermalBattery(Device):
         assert new_power is None or new_power >= 0, f'Invalid output power {new_power}. Must be >= 0.'
         self._max_output_power = new_power
 
-    def charge(self, energy: float):
-        """
-        Charges or discharges storage with respect to specified energy while considering `self.capacity` and `self.soc_init` limitations,
-        and energy losses to the environment quantified by `self.round_trip_efficiency`.
-
-        Parameters
-        ----------
-        :param energy: Energy to charge if (+) or discharge if (-) in [kWh].
-        :type energy: float
-
-        NOTE
-        ----------
-        - If charging, `soc = min(soc_init + energy*round_trip_efficiency, capacity)`
-        - If discharging, `soc = max(0, soc_init + energy/round_trip_efficiency)`
-        """
+    def action_to_charge(self, action: float, supplier: HVACDevice, **hvac_kwargs: Mapping[str, Any]):
+        assert action >= 0.0, f"Negative action signal for battery charge {action}. Must be positive."
+        energy_to_charge = action * self._capacity * self.wh_conversion_ratio
         energy_init = self.energy_init
-        
-        # Compute new energy
-        if energy >= 0:
-            energy = energy if self.max_input_power is None else np.nanmin([energy, self.max_input_power])
-            energy_final = min(energy_init + energy*self.round_trip_efficiency, self.capacity)
-        else:
-            energy = energy if self.max_output_power is None else np.nanmax([energy, -self.max_output_power]) 
-            energy_final = max(0.0, energy_init + energy/self.round_trip_efficiency)
+
+        # Source energy from the HVAC device
+        max_hvac_load = supplier.get_max_output_load(**hvac_kwargs)
+        energy = min(energy_to_charge, max_hvac_load)
+        energy = energy if self.max_input_power is None else np.nanmin([energy, self.max_input_power])
 
         # Set new SoC
+        energy_final = min(energy_init + energy*self.round_trip_efficiency, self.capacity)
         self._soc[self.episode_time_step] = energy_final/max(self.capacity, 1e-6)
 
         # Update energy balance
-        delta_energy = energy_final - energy_init
-        if delta_energy >= 0:
-            self._energy_balance[self.episode_time_step] = delta_energy / self.round_trip_efficiency
-        else:
-            self._energy_balance[self.episode_time_step] = delta_energy * self.round_trip_efficiency
+        charged_energy = (energy_final - energy_init) / self.round_trip_efficiency
+        self._energy_balance[self.episode_time_step] = charged_energy
+
+        return charged_energy
+
+    def action_to_discharge(self, action: float, thermal_load: Optional[float]=None):
+        assert action < 0.0, f"Positive action signal for battery charge {action}. Must be negative."
+        energy_to_discharge = action * self._capacity * self.wh_conversion_ratio
+        energy_init = self.energy_init
+        
+        # Energy to meet a requested thermal load
+        energy = energy_to_discharge if thermal_load is None else max(energy_to_discharge, -thermal_load)
+        energy = energy if self.max_output_power is None else np.nanmax([energy, -self.max_output_power])
+
+        # Set new SoC
+        energy_final = max(0.0, energy_init + energy/self.round_trip_efficiency)
+        self._soc[self.episode_time_step] = energy_final/max(self.capacity, 1e-6)
+
+        # Update energy balance
+        discharged_energy = (energy_final - energy_init) * self.round_trip_efficiency
+        self._energy_balance[self.episode_time_step] = discharged_energy
+
+        return discharged_energy
 
     def reset(self, **kwargs: Mapping[str, Any]):
         """
@@ -177,9 +254,8 @@ class ThermalBattery(Device):
     def get_metadata(self) -> Mapping[str, Any]:
         return {
             **super().get_metadata(),
-            'capacity': self.capacity,
-            'intial_soc': self.initial_soc,
-            'loss_coef': self.loss_coef,
-            'max_input_power': self.max_input_power,
-            'max_input_power': self.max_output_power,
+            'intial_soc': self._initial_soc,
+            'loss_coef': self._loss_coef,
+            'max_input_power': self._max_input_power,
+            'max_input_power': self._max_output_power,
         }

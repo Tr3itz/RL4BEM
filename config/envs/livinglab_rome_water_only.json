@@ -3,26 +3,24 @@
     "ep_kwargs": {
         "ep_path": "/opt/EnergyPlusV25-2-0",
         "building_idf": "/buildings/LivingLabRomeEnvelopeV1.idf",
-        "weather_epw": "/weather/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025.epw"
-    },
-    "controls_per_hour": 1,
-    "run_period": {
-        "start":{
+        "weather_epw": "/weather/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025.epw",
+        "rp_start": {
             "day": 22,
             "month": 7,
             "year": 2025
         },
-        "end":{
+        "rp_end": {
             "day": 21,
             "month": 8,
             "year": 2025
         },
-        "split": {
+        "rp_split": {
             "day": 13,
             "month": 8,
             "year": 2025
         }
     },
+    "controls_per_hour": 1,
     "observations_metadata": {
         "minute": {
             "active": false,
@@ -148,11 +146,11 @@
         }
     },
     "heat_pump_cfgs": {
-        "class": "SingleSourceHeatPump",
+        "class": "HeatPump",
         "attributes": {
-            "source": "water",
             "nominal_power": 1.03,
             "efficiency": 0.25,
+            "source": "water",
             "mode": "cooling",
             "target_temperature": {
                 "cooling": 8.0,
@@ -241,7 +239,12 @@
             ]
         }
     },
-    "pricing": "/pricing/ITA_PUN_2025_kWh.csv",
+    "pricing": {
+        "class": "TimeSeriesPricing",
+        "attributes": {
+            "path": "/pricing/ITA_PUN_2025_kWh.csv"
+        }
+    },
     "periodic_normalization": true,
     "reward_fn": {
         "class": "ComposeRewardFunction",
