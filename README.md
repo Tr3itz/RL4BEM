@@ -55,11 +55,12 @@ RL4BEM/
 │   ├── envs/
 │   │   └── livinglab_env.py    # Core Gymnasium environment loop
 │   ├── devices/                # Object-oriented physical assets
+│   │   ├── common.py           # Abstract interfaces for custom devices implementations
 │   │   ├── hvac.py             # HVAC systems implementation
 │   │   ├── battery.py          # Energy Storage System implementations
 │   │   └── support.py          # Implementation of support items to devices 
 │   ├── task/                   # Object-oriented task variable definition
-│   │   ├── common.py           
+│   │   ├── common.py           # Abstract interfaces for custom variables implementations           
 │   │   ├── thermostat.py       # Indoor temperature setpoint simulation
 │   │   ├── occupancy.py        # Building occupancy simulation
 │   │   └── pricing.py          # Electricity purchase pricing simulation
