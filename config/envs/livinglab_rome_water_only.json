@@ -146,11 +146,11 @@
         }
     },
     "heat_pump_cfgs": {
-        "class": "SingleSourceHeatPump",
+        "class": "HeatPump",
         "attributes": {
-            "source": "water",
             "nominal_power": 1.03,
             "efficiency": 0.25,
+            "source": "water",
             "mode": "cooling",
             "target_temperature": {
                 "cooling": 8.0,

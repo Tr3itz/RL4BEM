@@ -146,11 +146,12 @@
         }
     },
     "heat_pump_cfgs": {
-        "class": "MultiSourceHeatPump",
+        "class": "HeatPump",
         "attributes": {
             "nominal_power": 1.03,
             "efficiency": 0.25,
             "mode": "heating",
+            "source": "multi",
             "target_temperature": {
                 "cooling": 8.0,
                 "heating": 45.0
