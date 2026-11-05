@@ -72,6 +72,9 @@ class EnergyPlusService:
         self._set_run_period(rp_start=rp_start, rp_end=rp_end, rp_split=rp_split)
         self._simulation_length = self.run_period_in_hours()
 
+        # Thermal load input
+        self._set_other_equipment()
+
         # Gaussian noise
         self.noise_std = noise_std
 
@@ -542,6 +545,31 @@ class EnergyPlusService:
                 rp.Begin_month <= rp_split['month'] <= rp.End_Month or
                 rp.Begin_Day_of_Month < rp_split['day'] < rp.End_Day_of_Month
             ), f"Invalid run period split: {rp_split}. It does not fall between start={rp_start} and end={rp_end}."
+
+    def _set_other_equipment(self):
+        # Retrieve current objects from the IDF
+        objs = self._idf_obj.idfobjects['OTHEREQUIPMENT']
+        flag = len(objs) == 0 or any(obj.Name == 'Living_Lab_Thermal_Demand' for obj in objs)
+
+        # Insert the object if missing
+        if not flag:
+            self._idf_obj.newidfobject(
+                'OTHEREQUIPMENT',
+                Name='LivingLab_Thermal_demand',
+                Zone_or_ZoneList_or_Space_or_SpaceList_Name='LivingLab',
+                Fuel_Type='Electricity',
+                Schedule_Name='AlwaysOn',
+                Design_Level_Calculation_Method='EquipmentLevel',
+                Design_Level=0.0,
+                Fraction_Latent=0.0,
+                Fraction_Radiant=0.0,
+                Fraction_Lost=0.0
+            )
+
+            path_to_idf = self._building_idf.split('/')[:-1]
+            base_idf = self._building_idf.split('/')[-1].split('.')[0]
+            self._building_idf = os.path.join('/'.join(path_to_idf), f'{base_idf}_with_eq.idf')
+            self._idf_obj.saveas(self._building_idf)
 
 
     def _register_handles(self, state: Any):
