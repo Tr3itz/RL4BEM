@@ -8,33 +8,25 @@ Official repository of "RL4BEM: a Framework for Reinforcement Learning in Buildi
 ---
 
 ## Table of Contents
-1. [1. ⚙️ Installation](#installation)
-2. [2. Project Stucture](#project-strucure)
-3. [3. Reults](#results)
+[1. 📋 Introduction](#introduction)
+
+[2. ⚙️ Installation](#installation)
+
+[3. Reults](#results)
 
 ---
 
-## 1. ⚙️ Installation
+## 1. 📋 Introduction
+RL4BEM is a modular _Reinforcement Learning_ (**RL**) environment for _Building Eenergy Management_ (**BEM**). The focus of this framework is to measure the impact of equipment-level automatic control in the context of intelligent buildings.
 
-### 1.1 Setup EnergyPlus
-Download a version of [EnergyPlus](https://energyplus.net/downloads) compatible with your device.
+RL4BEM follows the modern [Farama Gymnasium API](https://gymnasium.farama.org/), making it plug-n-play with popular RL libraries (e.g., [Stable-Baselines3](https://stable-baselines3.readthedocs.io/en/master/)).
 
-**NOTE**: The environment has been developed and tested on Ubuntu 22.04 LTS. We therefore recommend downloading [EnergyPlus 25.2.0](https://github.com/NatLabRockies/EnergyPlus/releases/tag/v25.2.0).
+### 1.1 ✨ Key Features
+RL4BEM is inspired from other popular platforms in the field of BEM, such as [CityLearn](https://github.com/citylearn-project/CityLearn) and [Sinergym](https://github.com/ugr-sail/sinergym).
 
-### 1.2 Setup the environment
-We recommend using a [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install/overview) virtual environment.
-1. Create and activate a miniconda environment:
-    ```bash
-    conda create -n rl4bem-env python==3.10 -y
-    conda activate rl4bem-env
-    ```
-3. Setup `RL4BEM`:
-    ```bash
-    cd RL4BEM/
-    pip install -e .
-    ```
+Our frameworks pairs the **flexibility** of defining custom HVAC and support systems to control in Python with **phisycally grounded** thermal dynamics simulations thanks to [EnergyPlus](https://energyplus.net/).
 
-## 2. Project Structure
+### 1.2 📂 Project Structure
 ```bash
 RL4BEM/
 ├── config/
@@ -72,7 +64,79 @@ RL4BEM/
 │       └── rewards.py          # Modular reward calculation
 ```
 
-## 3. Results
+## 2. ⚙️ Installation
+
+### 2.1 Setup EnergyPlus
+Download a version of [EnergyPlus](https://energyplus.net/downloads) compatible with your device.
+
+**NOTE**: The environment has been developed and tested on Ubuntu 22.04 LTS. We therefore recommend downloading [EnergyPlus 25.2.0](https://github.com/NatLabRockies/EnergyPlus/releases/tag/v25.2.0).
+
+### 2.2 Setup the environment
+We recommend using a [Miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install/overview) virtual environment.
+1. Create and activate a miniconda environment:
+    ```bash
+    conda create -n rl4bem-env python==3.10 -y
+    conda activate rl4bem-env
+    ```
+3. Setup `RL4BEM`:
+    ```bash
+    cd RL4BEM/
+    pip install -e .
+    ```
+
+## 3. 🚀 Quick Start
+<div align="center">
+    <img src="misc/LivingLab_model_bg.png" width="300">
+</div>
+
+We already provide a default configuration of RL4BEM based on the Living Lab case study: a residential building equipped with **Multi-Source Heat Pump** and a **Thermal Battery** for space cooling. All the devices are implemented in Python and you can their reference implementations at [rl4b3m/devices](rl4bem/devices).
+
+```python
+import gymnasium as gym
+import rl4bem # Registers the environment with default configurations
+
+# 1. Initialize the environment
+env = gym.make("LivingLabEnv-v0")
+
+# 2. Reset to start the episode
+obs, info = env.reset()
+
+done = False
+while not done:
+    # Sample a random action
+    action = env.action_space.sample()
+    
+    # Step the environment
+    obs, reward, terminated, truncated, info = env.step(action)
+    
+    done = terminated or truncated
+
+env.close()
+```
+
+### 2.1 🏗️ Customizing the Environment
+In [config/envs](config/envs) we provide several configurations of the Living Lab we have used to evaluate RL4BEM. You can use them direclty or keep them as a template to define custom JSON configuration files for your custom system. Once you defined your file, you can override the default environment settings:
+
+```python
+import rl4bem
+import gymnasium as gym
+from rl4bem.envs.livinglab_env import LivingLabEnv
+
+# 1. Your JSON config file
+path = "<path_to_your_JSON_configs>"
+
+# 2a. You can use `gym_make()`
+kwargs = LivingLabEnv.from_json(config=path, init=False)
+env = gym.make(
+    "LivingLabEnv-v0", 
+    kawrgs=kwargs
+)
+
+# 2b. Or you can retrieve an environment instance
+env = LivingLabEnv.from_json(config=path, init=True)
+```
+
+## 3. 📊 Results
 `/examples` containes example scripts illustrative of the training process of RL/RBC agents from Hyper Parameter Optimization until Evaluation. We already provide Reinforcement Learning agents pre-trained on the proposed case study in the `/examples/models` directory.
 
 ### 3.1 Training
