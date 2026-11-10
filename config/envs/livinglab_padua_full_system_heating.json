@@ -5,18 +5,18 @@
         "building_idf": "/buildings/LivingLabPaduaEnvelopeV1.idf",
         "weather_epw": "/weather/ITA_VN_Padova.AP.160950_TMYx.2011-2025/ITA_VN_Padova.AP.160950_TMYx.2011-2025.epw",
         "rp_start": {
-            "day": 22,
-            "month": 7,
+            "day": 1,
+            "month": 12,
             "year": 2025
         },
         "rp_end": {
-            "day": 21,
-            "month": 8,
+            "day": 31,
+            "month": 12,
             "year": 2025
         },
         "rp_split": {
-            "day": 13,
-            "month": 8,
+            "day": 23,
+            "month": 12,
             "year": 2025
         }
     },
