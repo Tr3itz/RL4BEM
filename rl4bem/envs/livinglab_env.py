@@ -694,7 +694,7 @@ class LivingLabEnv(gym.Env, Environment):
         window = max_t - min_t
 
         # Indoor State
-        if isinstance(self.heat_pump, devices.MultiSourceHeatPump):
+        if self._heat_pump.source == 'multi':
             fig1 = plt.figure(figsize=[10,13])
             gs = gridspec.GridSpec(3, 1, height_ratios=[2, 2, 1])
 
