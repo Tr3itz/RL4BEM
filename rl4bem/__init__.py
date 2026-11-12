@@ -155,7 +155,7 @@ register(
         "seed": 42,
         "ep_kwargs": {
             "ep_path": "/opt/EnergyPlusV25-2-0",
-            "building_idf": "/buildings/LivingLabRomeEnvelopeV1.idf",
+            "building_idf": "/buildings/envelopes/LivingLabRomeEnvelopeV1.idf",
             "weather_epw": "/weather/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025/ITA_LZ_Roma-Ciampino.AP.162390_TMYx.2011-2025.epw",
             "rp_start": {
                 "day": 22,
