@@ -330,7 +330,7 @@ class EnergyPlusService:
         with self.action_queue.mutex:
             self.action_queue.queue.clear()
 
-    def get_variable_value(self, handle_key: str, noise: bool=False) -> float:
+    def get_variable_value(self, handle_key: str, temp: bool=False, noise: bool=False) -> float:
         """
         Get the value of an output variable at the current `EnergyPlusRunner.simulation_time_step`.
 
@@ -338,6 +338,8 @@ class EnergyPlusService:
         ----------
         :param handle_key: Observation name associated to the handle to query.
         :type handle_key: str
+        :param temp: Whether to retrieve a temporal variable
+        :type temp: bool
         :param noise: Whether to introudce white noise in the variable reading.
         :type noise: bool
 
@@ -346,9 +348,15 @@ class EnergyPlusService:
         :return: the current value of the observation. 
         :rtype: float
         """
-        handle = self.var_handles.get(handle_key, None)
-        assert handle is not None, f"Invalid variable name `{handle_key}`."
-        value = self.api.exchange.get_variable_value(self.state, handle) 
+        if temp:
+            handle = getattr(self.api.exchange, handle_key)
+            assert handle is None, f"Temporal variable {handle_key} not found."
+            value = handle(self.state)
+        else:
+            handle = self.var_handles.get(handle_key, None)
+            assert handle is not None, f"Invalid variable name `{handle_key}`."
+            value = self.api.exchange.get_variable_value(self.state, handle) 
+        
         return value if not noise else value + self.rng.normal(scale=self._noise_std)
 
     def extract_kasuda_parameters(self) -> Mapping[str, Union[int, float]]:
