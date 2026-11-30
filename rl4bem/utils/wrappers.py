@@ -66,7 +66,7 @@ class NormalizedObservationWrapper(ObservationWrapper):
         They are used to check the correct functioning of LivingLabEnv.
         """
         assert isinstance(observations, np.ndarray), f'Input `observations` should be a numpy array. Found {type(observations)}.'
-        return self.unwrapped.observations(raw_obs=self.unwrapped.latest_obs, normalize=True)
+        return self.unwrapped.observations(sync=False, normalize=True)
 
     def evaluate(self, policy: Any, extract_fn: Optional[Callable]=None, **kwargs: Mapping[str, Any]) -> Dict[str, Any]:
         """
