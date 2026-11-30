@@ -4,14 +4,15 @@ from gymnasium import spaces
 # Utils
 import os
 import numpy as np
-from typing import Any, Optional, Union, Iterable, Tuple, Mapping
+from typing import Any, Optional, Union, Iterable, Tuple, Mapping, Dict
 
 # RL4BEM Imports
 from rl4bem import devices, task
 from rl4bem.base import Environment
-from rl4bem.devices import HVACDevice, HeatPump
+from rl4bem.devices import HVACDevice
 from rl4bem.task import TaskVariable, Thermostat, Occupancy
 from rl4bem.utils.ep_runner import EnergyPlusService
+from rl4bem.utils.functions import UtilsFunctions, KPIFunctions
 
 
 class ThermalZone(Environment):
@@ -19,10 +20,10 @@ class ThermalZone(Environment):
             self,
             name: str,
             thermostat: Union[Mapping[str, Any], Thermostat],
-            occupancy: Union[Mapping[str, Any], Occupancy],
             base_path: str='../data',
             ep_service: Optional[EnergyPlusService]=None,
             hvac_terminal: Optional[Union[HVACDevice, Mapping[str, Any]]]=None, # TODO: allow for the core environemt to pass down its device in JSON configurations
+            occupancy: Optional[Union[Mapping[str, Any], Occupancy]]=None,
             **kwargs: Mapping[str, Any]
         ):
         super().__init__(**kwargs)
@@ -46,7 +47,7 @@ class ThermalZone(Environment):
     @property
     def ep_service(self) -> Optional[EnergyPlusService]:
         """EnergyPlus simulation process."""
-        return self._ep_service
+        return getattr(self, '_ep_service', None)
 
     @property
     def hvac_terminal(self) -> Optional[HVACDevice]:
@@ -59,7 +60,7 @@ class ThermalZone(Environment):
         return self._thermostat
 
     @property
-    def occupancy(self) -> Occupancy:
+    def occupancy(self) -> Optional[Occupancy]:
         """Daily zone's occupancy schedule."""
         return self._occupancy
 
@@ -93,8 +94,8 @@ class ThermalZone(Environment):
         self._thermostat = component
 
     @occupancy.setter
-    def occupancy(self, component: Occupancy):
-        assert isinstance(component, Occupancy), f"[ZONE:{self._name}] Invalid occupancy assignment. Found type {type(component)}."
+    def occupancy(self, component: Optional[Occupancy]):
+        assert component is None or isinstance(component, Occupancy), f"[ZONE:{self._name}] Invalid occupancy assignment. Found type {type(component)}."
         self._occupancy = component
 
     def reset(self):
@@ -121,7 +122,8 @@ class ThermalZone(Environment):
 
         # Advance thermostat and occupancy
         self._thermostat.step()
-        self._occupancy.step()
+        if self._occupancy is not None:
+            self._occupancy.step()
 
     def observations(self, past: bool=True):
         past_t = past_t = max(0, self.episode_time_step-1) if past else self.episode_time_step
@@ -131,19 +133,27 @@ class ThermalZone(Environment):
             f'{self._name}_indoor_dry_bulb_temperature': self._ep_service.get_variable_value(handle_key=f'{self._name}_indoor_dry_bulb_temperature', noise=True),
             f'{self._name}_indoor_relative_humidity': self._ep_service.get_variable_value(handle_key=f'{self._name}_indoor_relative_humidity', noise=True),
             f'{self._name}_indoor_dry_bulb_temperature_setpoint': self._thermostat.indoor_dry_bulb_temperature_setpoint,
-            f'{self._name}_occupant_count': self._occupancy.occupant_count,
+            f'{self._name}_comfort_band': self._thermostat.comfort_band,
+            f'{self._name}_occupant_count': self._occupancy.occupant_count if self._occupancy is not None else 1.0,
             f'{self._name}_thermal_load': self._thermal_load[past_t],
         }
+
+    def update_thermal_load(self, hvac_action: float, **kwargs: Mapping[str, Any]) -> float:
+        # Compute HVAC terminal output load
+        hvac_load_out = self._hvac_terminal.action_to_load(action=hvac_action, **kwargs)
+        self._thermal_load[self.episode_time_step] = hvac_load_out
+
+        return hvac_load_out
     
     def estimate_zone_action_space(self) -> Optional[spaces.Box]:
-        if self.is_hvac:
+        if not self.is_hvac:
             return None
     
         return spaces.Box(low=0.0, high=1.0, dtype=np.float32)
 
     def estimate_zone_observation_space_limits(
             self,
-            observation_names: Iterable[str, Any],
+            observation_names: Iterable[str],
             observations_medatada: Mapping[str, Any]
     ) -> Tuple[Mapping[str, float], Mapping[str, float]]:
 
@@ -154,9 +164,9 @@ class ThermalZone(Environment):
             assert not ((min_ is None) ^ (max_ is None)), f"Half-defined normalization metadata for {key}: ({min_, max_})."
 
             if key == 'indoor_dry_bulb_temperature':
-                # TODO: modify EnergyPlusService to contain thermal zone specific information
-                low[f'{self._name}_{key}'] = self._ep_service.indoor_dry_bulb_temperature[self._name].min().item() if min_ is None else min_
-                high[f'{self._name}_{key}'] = self._ep_service.indoor_dry_bulb_temperature[self._name].max().item() if max_ is None else max_
+                var = self._ep_service.get_simulation_variable(key=f'{self._name}_{key}')
+                low[f'{self._name}_{key}'] = var.min().item() if min_ is None else min_
+                high[f'{self._name}_{key}'] = var.max().item() if max_ is None else max_
 
             elif key == 'indoor_relative_humidity':
                 low[f'{self._name}_{key}'] = 0.0 if min_ is None else min_
@@ -164,11 +174,10 @@ class ThermalZone(Environment):
 
             elif key == 'thermal_load':
                 low[f'{self._name}_{key}'] = 0.0 if min_ is None else min_
-                # TODO: retrieve the maximum output load independently of the HVAC terminal
                 high[f'{self._name}_{key}'] = self._hvac_terminal.max_output_load if max_ is None else max_
 
             elif key == 'indoor_dry_bulb_temperature_setpoint':
-                if issubclass(self._thermostat, task.Schedule):
+                if isinstance(self._thermostat, task.Schedule):
                     schedule = self._thermostat.daily_schedule(key='setpoint')
                     low[f'{self._name}_{key}'] = schedule.min().item() if min_ is None else min_
                     high[f'{self._name}_{key}'] = schedule.max().item() if max_ is None else max_
@@ -180,7 +189,10 @@ class ThermalZone(Environment):
                 high[f'{self._name}_{key}'] = self._thermostat.comfort_band if max_ is None else max_
 
             elif key == 'occupant_count':
-                if issubclass(self._occupancy, task.Schedule):
+                if self._occupancy is None:
+                    low[key] = 0.0
+                    high[key] = 1.0
+                elif isinstance(self._occupancy, task.Schedule):
                     schedule = self._occupancy.daily_schedule(key='occupant_count')
                     low[f'{self._name}_{key}'] = schedule.min().item()if min_ is None else min_
                     high[f'{self._name}_{key}'] = schedule.max().item()if max_ is None else max_
@@ -192,15 +204,65 @@ class ThermalZone(Environment):
 
         return low, high
 
+    def get_kpis(self, start_t: Optional[int]=None, end_t: Optional[int]=None) -> Dict[str, float]:
+        """
+        Get the Key Performance Indicator values at a thermal zone level.
+
+        Parameters
+        ----------
+        :param start_t: Starting timestep for computing KPIs.
+        :type start_t: int
+        :param end_t: End timestep for computing KPIs.
+        :type end_t: int
+
+        Returns
+        ----------
+        :return: a dictionary `{kpi: value}`
+        :rtype: Dict[str, float]
+        """
+        kpis = {}
+
+        # Slice
+        start_t = 0 if start_t is None else start_t
+        end_t = self.episode_time_step+1 if end_t is None else end_t
+
+        # Discomfort
+        indoor_dry_bulb_temperature = self._ep_service.get_simulation_variable(key=f'{self._name}_indoor_dry_bulb_temperature')[self.controls_per_hour::self.controls_per_hour]
+        discomfort, min_temperature_delta, max_temperature_delta, avg_temperature_delta, avg_hot_temperature_delta, avg_cold_temperature_delta = KPIFunctions.discomfort(
+            indoor_dry_bulb_temperature=indoor_dry_bulb_temperature[start_t:end_t],
+            occupant_count=self.occupancy.variable[start_t:end_t] if self._occupancy is not None else 1,
+            indoor_dry_bulb_setpoint=self.thermostat.variable['indoor_dry_bulb_temperature_setpoint'][start_t:end_t],
+            comfort_band=self.thermostat.comfort_band
+        )
+        kpis['discomfort'] = discomfort[-1]
+        kpis['min_indoor_dry_bulb_temperature_delta'] = min_temperature_delta[-1]
+        kpis['max_indoor_dry_bulb_temperature_delta'] = max_temperature_delta[-1]
+        kpis['avg_indoor_dry_bulb_temperature_delta'] = avg_temperature_delta[-1]
+        kpis['avg_indoor_hot_dry_bulb_temperature_delta'] = avg_hot_temperature_delta[-1]
+        kpis['avg_indoor_cold_dry_bulb_temperature_delta'] = avg_cold_temperature_delta[-1]
+
+        # Generated Thermal Load
+        hourly_thermal_load = UtilsFunctions.hourly_freq_array(arr=self._thermal_load[start_t:end_t], freq=self._controls_per_hour)
+        tot_thermal_load, avg_hourly_thermal_load = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_thermal_load)
+        _, avg_daily_thermal_load = KPIFunctions.electricity_consumption(net_electricity_consumption=hourly_thermal_load, window=24)
+        kpis['tot_thermal_load'] = tot_thermal_load
+        kpis['avg_hourly_thermal_load'] = avg_hourly_thermal_load
+        kpis['avg_daily_thermal_load'] = avg_daily_thermal_load
+
+        return kpis
+
     def get_metadata(self):
         return {
             'name': self._name,
             'hvac': (
-                {} if not self.is_hvac
+                None if not self.is_hvac
                 else self._hvac_terminal.get_metadata() 
             ),
             'thermostat': self._thermostat.get_metadata(),
-            'occupancy': self._occupancy.get_metadata(),
+            'occupancy': (
+                self._occupancy.get_metadata()
+                if self._occupancy is not None else {}
+            ),
         }
 
     def _load_device(self, device: Optional[Union[HVACDevice, Mapping[str, Any]]]):
@@ -243,10 +305,5 @@ class ThermalZone(Environment):
                     'rp_end': self._ep_service.rp_end
                 })
             var = cls(**attrs)
-
-        # Set `Environment` kwargs
-        var.seed = self.seed
-        var.episode_length = self.episode_length
-        var.controls_per_hour = self.controls_per_hour
 
         return var
