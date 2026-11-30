@@ -9,6 +9,7 @@ import queue
 import os, sys
 import numpy as np
 from calendar import isleap
+from collections import defaultdict
 from typing import Any, Optional, Union, Tuple, List, Dict, Mapping
 
 
@@ -40,7 +41,7 @@ class EnergyPlusService:
             ep_path: str, 
             building_idf: str, 
             weather_epw: str, 
-            out_dir: str='.',
+            out_dir: str='eplus_out',
             id: Optional[str | int]=None,
             rp_start: Optional[Mapping[str, int]]=None,
             rp_end: Optional[Mapping[str, int]]=None,
@@ -60,31 +61,32 @@ class EnergyPlusService:
 
         # EnergyPlus
         self.api = EnergyPlusAPI()
+        self.out_dir = out_dir
         self.building_idf = building_idf
         self.weather_epw = weather_epw
-        self.out_dir = out_dir
 
         # Metadata
         IDF.setiddname(os.path.join(self._ep_path, 'Energy+.idd'))
-        self._idf_obj = IDF(self._building_idf)
+        self._idf_obj = IDF(building_idf)
 
         # Run period
         self._set_run_period(rp_start=rp_start, rp_end=rp_end, rp_split=rp_split)
         self._simulation_length = self.run_period_in_hours()
 
-        # Thermal load input
-        self._set_other_equipment()
-
         # Gaussian noise
         self.noise_std = noise_std
 
         # Synchronization queues
-        self.obs_queue = queue.Queue(maxsize=1)
+        self.response_queue = queue.Queue(maxsize=1)
         self.action_queue = queue.Queue(maxsize=1)
 
         # EnergyPlus thread
         self.state: Optional[Any] = None
         self.ep_thread: Optional[threading.Thread] = None
+
+        # EnergyPlus handles
+        self._var_handles = defaultdict(int)
+        self._actuator_handles = defaultdict(int)
 
     @property
     def id(self) -> str | int:
@@ -157,16 +159,6 @@ class EnergyPlusService:
         return self._idf_obj.idfobjects['TIMESTEP'][0].Number_of_Timesteps_per_Hour
 
     @property
-    def var_handles(self) -> Optional[Dict[str, int]]:
-        """EnergyPlus handles to retrieve variable readings from."""
-        return getattr(self, '_var_handles', None)
-
-    @property
-    def actuator_handle(self) -> Optional[int]:
-        """EnergyPlus actuator handles to send thermal load commands to."""
-        return self._actuator_handle
-
-    @property
     def simulation_time_step(self) -> int:
         """In-class EnergyPlus simulation timestep counter."""
         return self._simulation_time_step
@@ -191,46 +183,6 @@ class EnergyPlusService:
         """Longitude value of the building location [°]."""
         return self._idf_obj.idfobjects['SITE:LOCATION'][0].Longitude
 
-    @property
-    def indoor_dry_bulb_temperature(self) -> np.ndarray:
-        """Indoor dry-bulb temperature hourly evolution [°C]."""
-        return self._indoor_dry_bulb_temperature[::self.timesteps_per_hour]
-
-    @property
-    def indoor_relative_humidity(self) -> np.ndarray:
-        """Indoor relative humidity hourly evolution [%]."""
-        return self._indoor_relative_humidity[::self.timesteps_per_hour]
-
-    @property
-    def outdoor_dry_bulb_temperature(self) -> np.ndarray:
-        """Outdoor dry-bulb temperature hourly evolution [°C]."""
-        return self._outdoor_dry_bulb_temperature[::self.timesteps_per_hour]
-
-    @property
-    def outdoor_relative_humidity(self) -> np.ndarray:
-        """Outdoor relative humidity hourly evolution [%]."""
-        return self._outdoor_relative_humidity[::self.timesteps_per_hour]
-
-    @property
-    def wind_speed(self) -> np.ndarray:
-        """Site wind speed hourly evolution [m/s]."""
-        return self._wind_speed[::self.timesteps_per_hour]
-
-    @property
-    def dni(self) -> np.ndarray:
-        """Solar Direct Normal Irradiance hourly evolution [W/m^2]."""
-        return self._dni
-
-    @property
-    def dhi(self) -> np.ndarray:
-        """Solar Diffuse Horizontal Irradiance hourly evolution [W/m^2]."""
-        return self._dhi
-
-    @property
-    def ghi(self) -> np.ndarray:
-        """Solar Global Horizontal Irradiance hourly evolution [W/m^2]."""
-        return self._ghi
-
     @id.setter
     def id(self, new_id: Optional[str | int]):
         self._id = uuid.uuid4().hex[:8] if new_id is None else new_id
@@ -243,7 +195,8 @@ class EnergyPlusService:
     @building_idf.setter
     def building_idf(self, path: str):
         assert os.path.exists(path), f"Invalid path to building IDF file {path}."
-        self._building_idf = path
+        base_idf = path.split('/')[-1].split('.')[0]
+        self._building_idf = os.path.join(self._out_dir, f'{base_idf}_{self._id}.idf')
 
     @weather_epw.setter
     def weather_epw(self, path: str):
@@ -260,20 +213,8 @@ class EnergyPlusService:
 
     @out_dir.setter
     def out_dir(self, path: str):
-        self._out_dir = os.path.join(path, f'ep_output_{self._id}')
+        self._out_dir = os.path.join(path, f'eplus_thread_{self._id}')
         os.makedirs(self._out_dir, exist_ok=True)
-
-    @var_handles.setter
-    def var_handles(self, handles: Optional[Dict[str, int]]):
-        if handles is not None:
-            assert len(handles) > 0, "No output variables provided."
-            assert all(i >= 0 for i in handles.values()), f"No handles found for output variables: {[k for k, v in handles.items() if v < 0]}"
-        self._var_handles = handles
-
-    @actuator_handle.setter
-    def actuator_handle(self, handle: int):
-        assert handle >= 0, "No handle found for actuator."
-        self._actuator_handle = handle
 
     @simulation_time_step.setter
     def simulation_time_step(self, ts: int):
@@ -290,19 +231,12 @@ class EnergyPlusService:
 
     def start(self):
         """Start EnergyPlus backgorund thread."""
+        # Save the IDF of the current process
+        if not os.path.exists(self._building_idf):
+            self._idf_obj.saveas(self._building_idf)
+
         # Reset simulation time step counter
         self.simulation_time_step = 0
-
-        # Reset variable history
-        arr_len = self.simulation_steps
-        self._indoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
-        self._indoor_relative_humidity = np.zeros(arr_len, dtype=np.float32)
-        self._outdoor_dry_bulb_temperature = np.zeros(arr_len, dtype=np.float32)
-        self._outdoor_relative_humidity = np.zeros(arr_len, dtype=np.float32)
-        self._wind_speed = np.zeros(arr_len, dtype=np.float32)
-        self._dni = np.zeros(arr_len, dtype=np.float32)
-        self._dhi = np.zeros(arr_len, dtype=np.float32)
-        self._ghi = np.zeros(arr_len, dtype=np.float32)
 
         # Reset simulation flags
         self._simulation_started = False
@@ -325,8 +259,8 @@ class EnergyPlusService:
             self.state = None
 
         # Clear queues
-        with self.obs_queue.mutex:
-            self.obs_queue.queue.clear()
+        with self.response_queue.mutex:
+            self.response_queue.queue.clear()
         with self.action_queue.mutex:
             self.action_queue.queue.clear()
 
@@ -350,14 +284,23 @@ class EnergyPlusService:
         """
         if temp:
             handle = getattr(self.api.exchange, handle_key)
-            assert handle is None, f"Temporal variable {handle_key} not found."
+            assert handle is not None, f"Temporal variable {handle_key} not found."
             value = handle(self.state)
         else:
-            handle = self.var_handles.get(handle_key, None)
+            handle = self._var_handles.get(handle_key, None)
             assert handle is not None, f"Invalid variable name `{handle_key}`."
             value = self.api.exchange.get_variable_value(self.state, handle) 
         
         return value if not noise else value + self.rng.normal(scale=self._noise_std)
+
+    def get_simulation_variable(self, key: str) -> np.ndarray:
+        assert hasattr(self, '_simulation_variables'), f"No simulation variables available. Run `EnergyPlusService.start()` first."
+
+        # Retrieve the simulatin variable
+        history = self._simulation_variables.get(key, None)
+        assert history is not None and len(history) > 0, f"Variable {key} data is not available. Available variables: {[k for k in self._simulation_variables.keys()]}"
+
+        return np.array(history, dtype=np.float32)
 
     def extract_kasuda_parameters(self) -> Mapping[str, Union[int, float]]:
         """
@@ -498,6 +441,43 @@ class EnergyPlusService:
 
             return total_hours
 
+    def set_other_equipment(self, zones: List[str]):
+        """
+        Set an EnergyPlus `OtherEquipment` object for each zone to heat up/cool down.
+
+        Parameters
+        ----------
+        :param zones: List of zones.
+        :type zones: List[str]
+        """
+        for name in zones:
+            # Insert OtherEquipment object
+            self._idf_obj.newidfobject(
+                'OTHEREQUIPMENT',
+                Name=f'{name}_Thermal_Load',
+                Zone_or_ZoneList_or_Space_or_SpaceList_Name=name,
+                Fuel_Type='Electricity',
+                Schedule_Name='AlwaysOn',
+                Design_Level_Calculation_Method='EquipmentLevel',
+                Design_Level=0.0,
+                Fraction_Latent=0.0,
+                Fraction_Radiant=0.0,
+                Fraction_Lost=0.0
+            )
+
+    def check_zone(self, name: str):
+        """
+        Check the existence of a thermal zone in `self._building_idf`.
+
+        Parameters
+        ----------
+        :param name: Thermal zone name to check.
+        :type name: str
+        """
+        zone_objs = self._idf_obj.idfobjects['ZONE']
+        zone_names = {zone.Name for zone in zone_objs}
+        assert name in zone_names, f"Thermal zone {name} not found @ {self._building_idf}. Available zones: {zone_names}."
+
     def _set_run_period(
             self, 
             rp_start: Optional[Mapping[str, int]], 
@@ -526,13 +506,6 @@ class EnergyPlusService:
             rp.Begin_Day_of_Month < rp.End_Day_of_Month
         ), f"Invalid run period. Simulation starting point comes before the simulation end point."
 
-        # Save the IDF with custom run period
-        if rp_start is not None or rp_end is not None:
-            path_to_idf = self._building_idf.split('/')[:-1]
-            base_idf = self._building_idf.split('/')[-1].split('.')[0]
-            self._building_idf = os.path.join('/'.join(path_to_idf), f'{base_idf}_custom_rp_{self._id}.idf')
-            self._idf_obj.saveas(self._building_idf)
-
         # Set the run period attributes
         self._rp_start = {
             'day': rp.Begin_Day_of_Month,
@@ -554,105 +527,54 @@ class EnergyPlusService:
                 rp.Begin_Day_of_Month < rp_split['day'] < rp.End_Day_of_Month
             ), f"Invalid run period split: {rp_split}. It does not fall between start={rp_start} and end={rp_end}."
 
-    def _set_other_equipment(self):
-        # Retrieve current objects from the IDF
-        objs = self._idf_obj.idfobjects['OTHEREQUIPMENT']
-        flag = len(objs) > 0 or any(obj.Name == 'LivingLab_Thermal_Demand' for obj in objs)
-
-        # Insert the object if missing
-        if not flag:
-            self._idf_obj.newidfobject(
-                'OTHEREQUIPMENT',
-                Name='LivingLab_Thermal_demand',
-                Zone_or_ZoneList_or_Space_or_SpaceList_Name='LivingLab',
-                Fuel_Type='Electricity',
-                Schedule_Name='AlwaysOn',
-                Design_Level_Calculation_Method='EquipmentLevel',
-                Design_Level=0.0,
-                Fraction_Latent=0.0,
-                Fraction_Radiant=0.0,
-                Fraction_Lost=0.0
+    def _register_handles(self, state: Any):
+        # Zone-level handles
+        zones = [zone for zone in self._idf_obj.idfobjects['ZONE']]
+        for tz in zones:
+            self._var_handles[f'{tz.Name}_indoor_dry_bulb_temperature'] = self.api.exchange.get_variable_handle(
+                state, 'Zone Air Temperature', tz.Name
+            )
+            self._var_handles[f'{tz.Name}_indoor_relative_humidity'] = self.api.exchange.get_variable_handle(
+                state, 'Zone Air Relative Humidity', tz.Name
+            )
+            self._actuator_handles[tz.Name] = self.api.exchange.get_actuator_handle(
+                state, 'OtherEquipment', 'Power Level', f'{tz.Name}_Thermal_Load'
             )
 
-            path_to_idf = self._building_idf.split('/')[:-1]
-            base_idf = self._building_idf.split('/')[-1].split('.')[0]
-            self._building_idf = os.path.join('/'.join(path_to_idf), f'{base_idf}_with_eq.idf')
-            self._idf_obj.saveas(self._building_idf)
-
-
-    def _register_handles(self, state: Any):
-        # Observation Handles
-        tmp = {}
-        tmp['indoor_dry_bulb_temperature'] = self.api.exchange.get_variable_handle(
-            state, 'Zone Air Temperature', 'LivingLab'
-        )
-        tmp['indoor_relative_humidity'] = self.api.exchange.get_variable_handle(
-            state, 'Zone Air Relative Humidity', 'LivingLab'
-        )
-        tmp['outdoor_dry_bulb_temperature'] = self.api.exchange.get_variable_handle(
+        # Site-level handles
+        self._var_handles['outdoor_dry_bulb_temperature'] = self.api.exchange.get_variable_handle(
             state, 'Site Outdoor Air Drybulb Temperature', 'Environment'
         )
-        tmp['outdoor_relative_humidity'] = self.api.exchange.get_variable_handle(
+        self._var_handles['outdoor_relative_humidity'] = self.api.exchange.get_variable_handle(
             state, 'Site Outdoor Air Relative Humidity', 'Environment'
         )
-        tmp['wind_speed'] = self.api.exchange.get_variable_handle(
+        self._var_handles['wind_speed'] = self.api.exchange.get_variable_handle(
             state, 'Site Wind Speed', 'Environment'
         )
-        tmp['direct_normal_irradiance'] = self.api.exchange.get_variable_handle(
+        self._var_handles['direct_normal_irradiance'] = self.api.exchange.get_variable_handle(
             state, 'Site Direct Solar Radiation Rate per Area', 'Environment'
         )
-        tmp['diffuse_horizontal_irradiance'] = self.api.exchange.get_variable_handle(
+        self._var_handles['diffuse_horizontal_irradiance'] = self.api.exchange.get_variable_handle(
             state, 'Site Diffuse Solar Radiation Rate per Area', 'Environment'
         )
-        tmp['solar_altitude'] = self.api.exchange.get_variable_handle(
+        self._var_handles['solar_altitude'] = self.api.exchange.get_variable_handle(
             state, 'Site Solar Altitude Angle', 'Environment'
         )
-        self.var_handles = {**tmp}
 
-        # Action Handles
-        self.actuator_handle = self.api.exchange.get_actuator_handle(
-            state, 'OtherEquipment', 'Power Level', 'LivingLab_Thermal_Demand'
-        )
+    def _update_simulation_variables(self, state: Optional[Any]=None) -> Dict[str, float]:
+        try:
+            state = state if state is not None else self.state
+            assert state is not None, "Cannot query EnergyPlus without state."
 
-    def _get_observations_data(self, state: Any=None) -> Dict[str, float]:
-        state = state if state is not None else self.state
-        assert state is not None, "Cannot query EnergyPlus without state."
+            # Update simulation variables history
+            for key in self._simulation_variables.keys():
+                self._simulation_variables[key].append(self.get_variable_value(handle_key=key, noise=False))
 
-        # Global Horizontal Irradiance
-        dni = max(0.0, self.get_variable_value(handle_key='direct_normal_irradiance', noise=True))
-        dhi = max(0.0, self.get_variable_value(handle_key='diffuse_horizontal_irradiance', noise=True))
-        solar_alt = max(0.0, self.get_variable_value(handle_key='solar_altitude', noise=True))
-        ghi = dhi + (dni * np.sin(np.radians(solar_alt)))
+            response = (1, "Success")
+        except BaseException as e:
+            response = (-1, e)
 
-        # Update variables history
-        time_step = self._simulation_time_step
-        self._indoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='indoor_dry_bulb_temperature', noise=True)
-        self._indoor_relative_humidity[time_step] = self.get_variable_value(handle_key='indoor_relative_humidity', noise=True)
-        self._outdoor_dry_bulb_temperature[time_step] = self.get_variable_value(handle_key='outdoor_dry_bulb_temperature', noise=True)
-        self._outdoor_relative_humidity[time_step] = self.get_variable_value(handle_key='outdoor_relative_humidity', noise=True)
-        self._wind_speed[time_step] = self.get_variable_value(handle_key='wind_speed', noise=True)
-        self._dni[time_step] = dni
-        self._dhi[time_step] = dhi
-        self._ghi[time_step] = ghi
-
-        # Query EnergyPlus
-        return {
-            'minute': self.api.exchange.minutes(state),
-            'hour': self.api.exchange.hour(state),
-            'day_of_week': self.api.exchange.day_of_week(state),
-            'day_of_month': self.api.exchange.day_of_month(state),
-            'day_of_year': self.api.exchange.day_of_year(state),
-            'month': self.api.exchange.month(state),
-            'year': self.api.exchange.year(state),
-            'indoor_dry_bulb_temperature': self._indoor_dry_bulb_temperature[time_step],
-            'indoor_relative_humidity': self._indoor_relative_humidity[time_step],
-            'outdoor_dry_bulb_temperature': self._outdoor_dry_bulb_temperature[time_step],
-            'outdoor_relative_humidity': self._outdoor_relative_humidity[time_step],
-            'wind_speed': self._wind_speed[time_step],
-            'direct_normal_irradiance': self._dni[time_step],
-            'diffuse_horizontal_irradiance': self._dhi[time_step],
-            'global_horizontal_irradiance': self._ghi[time_step],
-        }
+        return response
 
     def _run_ep(self):
         self.state = self.api.state_manager.new_state()
@@ -674,19 +596,18 @@ class EnergyPlusService:
 
         # End of simulation
         self._simulation_ended = True
-        final_obs = self._get_observations_data()
-        self.obs_queue.put(final_obs)
+        response = self._update_simulation_variables()
+        self.response_queue.put(response)
 
     def _timestep_callback(self, state: Any):
         if not self.api.exchange.warmup_flag(state):
-            if self.var_handles is None:
+            if self._simulation_time_step == 0:
                 self._register_handles(state)
+                self._simulation_variables = {key: [] for key in self._var_handles.keys()}
 
-            # Query the current state of the building
-            obs = self._get_observations_data(state)
-
-            # Send observations to the Gym env via the queue
-            self.obs_queue.put(obs)
+            # Update simulation variables and send the response to the Gym env
+            response = self._update_simulation_variables(state)
+            self.response_queue.put(response)
 
             # Wait for the action signal from the Gym env
             action = self.action_queue.get()
@@ -694,10 +615,11 @@ class EnergyPlusService:
                 self.api.runtime.stop_simulation(state)
                 return
 
-            # Apply thermal demand actions into EnergyPlus
-            self.api.exchange.set_actuator_value(
-                state, self.actuator_handle, action
-            )
+            # Apply thermal zones load actions into EnergyPlus
+            for tz, load in action.items():
+                self.api.exchange.set_actuator_value(
+                    state, self._actuator_handles[tz], load
+                )
 
             # Increase simulation time step
             self.simulation_time_step += 1
