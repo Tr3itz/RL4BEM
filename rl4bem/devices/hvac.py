@@ -46,6 +46,11 @@ class HVACDevice(ControllableDevice, ABC):
         assert new_pow >= 0, f'Invalid nominal power {new_pow}. Must be >= 0.'
         self._nominal_power = new_pow
 
+    @property
+    @abstractmethod
+    def max_output_load(self):
+        pass
+
     @abstractmethod
     def action_to_load(self, action: Union[float, Iterable[float]], **kwargs: Mapping[str, Any]) -> float:
         """
@@ -66,7 +71,7 @@ class HVACDevice(ControllableDevice, ABC):
         pass
 
     @abstractmethod
-    def get_max_output_load(self, **kwargs: Mapping[str, Any]) -> float:
+    def get_output_load(self, **kwargs: Mapping[str, Any]) -> float:
         """
         Calculate the maximum output thermal power.
 
@@ -140,6 +145,8 @@ class HeatPump(HVACDevice):
     :type nominal_power: float
     :param mode: Heat Pump HVAC mode (either `cooling` or `heating`).
     :type mode: str
+    :param max_cop: Maximum value of the Coefficient of Percormance can be achieved by the heat pump.
+    :type max_cop: float
     :param target_temperature: Target temperatures for CoP measurement depending on `mode`.
     :type target_temperature: Mapping[str, float]
     :param **kwargs: Other keyword arguments to initialize super classes.
@@ -156,6 +163,7 @@ class HeatPump(HVACDevice):
             mode: str,
             source: str,
             target_temperature: Mapping[str, float],
+            max_cop: float,
             water_loop: Optional[Union[support.BaseGroundLoop, Mapping[str, Any]]]=None,
             **kwargs: Mapping[str, Any]
         ):
@@ -166,6 +174,7 @@ class HeatPump(HVACDevice):
         self.target_temperature = target_temperature
         self.source = source
         self.active_source = source if source != 'multi' else 'air'
+        self.max_cop = max_cop
 
         # Water loop for Water-To-Air heat pump
         assert not (self.source in ['water', 'multi'] and water_loop is None), "No water tank info provided for Water-To-Air heat pump."
@@ -197,6 +206,14 @@ class HeatPump(HVACDevice):
     def active_source(self) -> Optional[str]:
         """Source the heat pump exchanges heat with at the current `self.episode_timestep`."""
         return self._active_source
+    
+    @property
+    def max_cop(self) -> float:
+        return self._max_cop
+
+    @property
+    def water_loop(self) -> Optional[support.BaseGroundLoop]:
+        return self._water_loop
 
     @property
     def source_history(self) -> np.ndarray:
@@ -204,8 +221,8 @@ class HeatPump(HVACDevice):
         return self._source_history
 
     @property
-    def water_loop(self) -> Optional[support.BaseGroundLoop]:
-        return self._water_loop
+    def max_output_load(self) -> float:
+        return self._nominal_power*self._max_cop
     
     @mode.setter
     def mode(self, mode: str):
@@ -228,6 +245,11 @@ class HeatPump(HVACDevice):
         self._active_source = new_source
         if hasattr(self, '_source_history'):
             self._source_history[self.episode_time_step] = 1 if new_source == 'air' else -1
+
+    @max_cop.setter
+    def max_cop(self, cop: float):
+        assert cop > 0.0, f"Invalid assignment for the COP: {cop}. Must be > 0.0."
+        self._max_cop = cop
 
     @water_loop.setter
     def water_loop(self, loop: Optional[Union[support.BaseGroundLoop, Mapping[str, Any]]]):
@@ -270,7 +292,7 @@ class HeatPump(HVACDevice):
 
         # Convert the action to the generated thermal demand
         output_power = heat_pump_pct * self.nominal_power * self.wh_conversion_ratio
-        thermal_load = self.get_max_output_load(
+        thermal_load = self.get_output_load(
             outdoor_dry_bulb_temperature=outdoor_dry_bulb_temperature,
             underground_temperature=underground_temperature,
             max_electric_power=output_power
@@ -312,11 +334,11 @@ class HeatPump(HVACDevice):
             cop = self.efficiency*c_to_k(target_temperature) / np.maximum((source_temperature - target_temperature), 1e-6)
         
         cop = np.array(cop, dtype=np.float32)
-        cop[cop < 0] = 20
-        cop[cop > 20] = 20
+        cop[cop < 0] = self._max_cop
+        cop[cop > self._max_cop] = self._max_cop
         return cop
 
-    def get_max_output_load(
+    def get_output_load(
             self,
             outdoor_dry_bulb_temperature: float, 
             max_electric_power: Optional[float]=None,

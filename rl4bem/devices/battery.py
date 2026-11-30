@@ -198,12 +198,29 @@ class ThermalBattery(Battery):
         self._max_output_power = new_power
 
     def action_to_charge(self, action: float, supplier: HVACDevice, **hvac_kwargs: Mapping[str, Any]):
+        """
+        Convert action signal to the charged capacity of the battery.
+        
+        Parameters
+        ----------
+        :param action: Action signal to convert.
+        :type action: float
+        :param supplier: HVAC device supplying the thermal energy to store.
+        :type supplier: HVACDevice
+        :param kwargs: Keyword arguments required for conversion.
+        :type kwargs: Mapping[str, Any]
+        
+        Returns
+        ----------
+        :return: the charged capacity.
+        :rtype: float
+        """
         assert action >= 0.0, f"Negative action signal for battery charge {action}. Must be positive."
         energy_to_charge = action * self._capacity * self.wh_conversion_ratio
         energy_init = self.energy_init
 
         # Source energy from the HVAC device
-        max_hvac_load = supplier.get_max_output_load(**hvac_kwargs)
+        max_hvac_load = supplier.get_output_load(**hvac_kwargs)
         energy = min(energy_to_charge, max_hvac_load)
         energy = energy if self.max_input_power is None else np.nanmin([energy, self.max_input_power])
 
@@ -218,6 +235,23 @@ class ThermalBattery(Battery):
         return charged_energy
 
     def action_to_discharge(self, action: float, thermal_load: Optional[float]=None):
+        """
+        Convert action signal to the discharged capacity of the battery.
+    
+        Parameters
+        ----------
+        :param action: Action signal to convert.
+        :type action: float
+        :param thermal_load: Maximum thermal load to satisfy.
+        :type thermal_load: float 
+        :param kwargs: Keyword arguments required for conversion.
+        :type kwargs: Mapping[str, Any]
+
+        Returns
+        ----------
+        :return: the discharged capacity.
+        :rtype: float
+        """
         assert action < 0.0, f"Positive action signal for battery charge {action}. Must be negative."
         energy_to_discharge = action * self._capacity * self.wh_conversion_ratio
         energy_init = self.energy_init
