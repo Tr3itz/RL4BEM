@@ -55,42 +55,10 @@ class NetElectricityConsumptionPenalty(RewardFunction):
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
 
         # Electricity consumption
-        e = observations['net_electricity_consumption']
+        ec = observations['net_electricity_consumption']
             
-        reward = -max(0.0, e)
+        reward = -max(0.0, ec)
         return reward
-
-
-class NetElectricityCostPenalty(RewardFunction):
-    """
-    Net electricity consumption reward.
-
-    This reward is designed to penalize large values of electricity imported from the grid.
-        
-    Parameters
-    ----------
-    :param env_metadata: Static information about the environment.
-    :type env_metadata: Mapping[str, Any]
-    """
-    def __init__(self, env_metadata: Mapping[str, Any]):
-        super().__init__(env_metadata)
-
-        # Keep track of the previous price
-        self.pricing_prev_t = 0.0
-
-    def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
-
-        # Data
-        pricing_cur_t = observations['electricity_pricing']
-        energy_from_battery = observations['energy_from_battery']
-
-        # Calculation
-        pricing_delta = pricing_cur_t - self.pricing_prev_t
-        reward = pricing_delta * energy_from_battery
-
-        self.pricing_prev_t =  pricing_cur_t
-
-        return -reward
 
 
 class COPBonusFunction(RewardFunction):
@@ -113,7 +81,7 @@ class COPBonusFunction(RewardFunction):
 
         # Data
         ec = observations['net_electricity_consumption']
-        q_hp = observations['thermal_demand']
+        q_hp = observations['total_thermal_load']
         q_th = observations['energy_from_battery']
 
         # Reward
@@ -140,10 +108,10 @@ class ThermalBatteryUsageFunction(RewardFunction):
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
 
         # Data
-        thermal_demand = observations['thermal_demand']
-        energy_from_battery = observations['energy_from_battery']
+        q_hp = observations['total_thermal_load']
+        q_th = observations['energy_from_battery']
         
-        return -np.sign(energy_from_battery)*(thermal_demand-energy_from_battery)
+        return -np.sign(q_th)*(q_hp - q_th)
 
 
 class ComfortRewardFunction(RewardFunction):
@@ -162,17 +130,21 @@ class ComfortRewardFunction(RewardFunction):
     :type lower_exponent: Optional[float]
     :param higher_exponent: Exponent to raise the temperature difference to if exceeding `-comfort_band`, thus over-achieving the comfort task.
     :type higher_exponent: Optional[float]
+    :param non_hvac_weight: Weighting factor for Thermal Zones without an HVAC terminals.
+    :type non_hvac_weight: Optional[float]
     """
     def __init__(
             self, 
             env_metadata: Optional[Mapping[str, Any]]=None, 
             lower_exponent: Optional[float]=None,
-            higher_exponent: Optional[float]=None
+            higher_exponent: Optional[float]=None,
+            non_hvac_weight: Optional[float]=None
         ):
         super().__init__(env_metadata)
 
         self.lower_exponent = lower_exponent
         self.higher_exponent = higher_exponent
+        self.non_hvac_weight = non_hvac_weight
 
     @property
     def lower_exponent(self) -> float:
@@ -183,11 +155,11 @@ class ComfortRewardFunction(RewardFunction):
     def higher_exponent(self) -> float:
         """Exponent to raise the temperature difference to if exceeding `-self.comfort_band` (over-achieving the comfort task)."""
         return self._higher_exponent
-    
+
     @property
-    def comfort_band(self) -> float:
-        """Setpoint comfort difference (+/-)."""
-        return self._comfort_band
+    def non_hvac_weight(self) -> float:
+        """Weighting factor for Thermal Zones without HVAC terminals."""
+        return self._non_hvac_weight
 
     @lower_exponent.setter
     def lower_exponent(self, exp: Optional[float]):
@@ -197,30 +169,44 @@ class ComfortRewardFunction(RewardFunction):
     def higher_exponent(self, exp: Optional[float]):
         self._higher_exponent = 3.0 if exp is None else exp
 
-    @comfort_band.setter
-    def comfort_band(self, band: Optional[float]):
-        self._comfort_band = band
+    @non_hvac_weight.setter
+    def non_hvac_weight(self, weight: Optional[float]):
+        if weight is not None:
+            if weight > 1.0:
+                raise RuntimeWarning(
+                    f"[WARN] Thermal zones without HVAC terminals are weighted more than regular Thermal Zones (`non_hvac_weight`: {weight} > 1.0)."
+                )
+            self._non_hvac_weight = weight
+        else:
+            self._non_hvac_weight = 0.0
 
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
-        # Retrieve required observations
-        hp_mode = self.env_metadata['heat_pump']['mode']
-        indoor_dry_bulb_temperature = observations['indoor_dry_bulb_temperature']
-        indoor_dry_bulb_temperature_set_point = observations['indoor_dry_bulb_temperature_setpoint']
-        comfort_band = observations['comfort_band']
-
-        # Compute temperature delta
-        if hp_mode == 'cooling':
-            temp_delta = indoor_dry_bulb_temperature - indoor_dry_bulb_temperature_set_point
-        else:
-            temp_delta = indoor_dry_bulb_temperature_set_point - indoor_dry_bulb_temperature
+        # Metadata
+        tz_metadata = self._env_metadata['zones']
+        hp_mode = self._env_metadata['heat_pump']['mode']
 
         # Compute reward
-        if temp_delta > 0.0:
-            reward = temp_delta**self._lower_exponent if temp_delta > comfort_band else temp_delta
-        elif temp_delta < -comfort_band:
-            reward = abs(temp_delta)**self._higher_exponent
-        else:
-            reward = 0.0
+        reward = 0.0
+        for name, metadata in tz_metadata.items():
+
+            # Thermal zone observations
+            t_in = observations[f'{name}_indoor_dry_bulb_temperature']
+            t_set = observations[f'{name}_indoor_dry_bulb_temperature_setpoint']
+            comfort_band = observations[f'{name}_comfort_band']
+
+            # Compute temperature delta
+            t_delta = t_in - t_set if hp_mode == 'cooling' else t_set - t_in
+
+            # Compute reward
+            if t_delta > 0.0:
+                sub_reward = t_delta**self._lower_exponent if t_delta > comfort_band else t_delta
+            elif t_delta < -comfort_band:
+                sub_reward = abs(t_delta)**self._higher_exponent
+            else:
+                sub_reward = 0.0
+
+            # Weight Thermal Zones without HVAC terminals
+            reward += sub_reward if metadata['hvac'] is not None else sub_reward*self._non_hvac_weight
 
         return -reward
 
@@ -229,8 +215,7 @@ class OccupantAwareComfortRewardFunction(ComfortRewardFunction):
     """
     Thermal comfort reward function aware of building's occupancy.
 
-    This reward funciton specializes `ComfortRewardFunction` by penalizing the usage of the heat pump and/or the battery 
-    for space heating/cooling when the building is empty.
+    This reward funciton specializes `ComfortRewardFunction` by penalizing the usage of the heat pump when a thermal zone is empty.
 
     Parameters
     ----------
@@ -240,37 +225,52 @@ class OccupantAwareComfortRewardFunction(ComfortRewardFunction):
     :type lower_exponent: Optional[float]
     :param higher_exponent: Exponent to raise the temperature difference to if exceeding `-comfort_band`, thus over-achieving the comfort task.
     :type higher_exponent: Optional[float]
+    :param non_hvac_weight: Weighting factor for Thermal Zones without an HVAC terminals.
+    :type non_hvac_weight: Optional[float]
     """
     def __init__(
             self, 
             env_metadata: Optional[Mapping[str, Any]]=None, 
             lower_exponent: Optional[float]=None,
-            higher_exponent: Optional[float]=None
+            higher_exponent: Optional[float]=None,
+            non_hvac_weight: Optional[float]=None
         ):
-        super().__init__(env_metadata=env_metadata, lower_exponent=lower_exponent, higher_exponent=higher_exponent)
+        super().__init__(
+            env_metadata=env_metadata,
+            lower_exponent=lower_exponent,
+            higher_exponent=higher_exponent,
+            non_hvac_weight=non_hvac_weight
+        )
 
     def calculate(self, observations: Mapping[str, Union[int, float]]) -> float:
-        # Retrieve required observations
-        hp_mode = self.env_metadata['heat_pump']['mode']
-        occupant_count = observations['occupant_count']
-        indoor_dry_bulb_temperature = observations['indoor_dry_bulb_temperature']
-        indoor_dry_bulb_temperature_set_point = observations['indoor_dry_bulb_temperature_setpoint']
-        comfort_band = observations['comfort_band']
-        thermal_demand = observations['thermal_demand']        
+        # Metadata
+        tz_metadata = self._env_metadata['zones']
+        hp_mode = self._env_metadata['heat_pump']['mode']
 
-        # Compute temperature delta
-        if hp_mode == 'cooling':
-            temp_delta = indoor_dry_bulb_temperature - indoor_dry_bulb_temperature_set_point
-        else:
-            temp_delta = indoor_dry_bulb_temperature_set_point - indoor_dry_bulb_temperature
-        
         # Compute reward
-        if temp_delta > 0.0:
-            reward = temp_delta**self._lower_exponent if temp_delta > comfort_band and occupant_count > 0.0 else temp_delta
-        elif temp_delta < -comfort_band:
-            reward = abs(temp_delta)**self._higher_exponent
-        else:
-            reward = 0.0 if occupant_count > 0.0 else thermal_demand
+        reward = 0.0
+        for name, metadata in tz_metadata.items():
+
+            # Thermal zone observations
+            t_in = observations[f'{name}_indoor_dry_bulb_temperature']
+            t_set = observations[f'{name}_indoor_dry_bulb_temperature_setpoint']
+            comfort_band = observations[f'{name}_comfort_band']
+            oc = observations[f'{name}_occupant_count']
+            q_tz = observations[f'{name}_thermal_load']
+
+            # Compute temperature delta
+            t_delta = t_in - t_set if hp_mode == 'cooling' else t_set - t_in
+
+            # Compute reward
+            if t_delta > 0.0:
+                sub_reward = t_delta**self._lower_exponent if t_delta > comfort_band and oc > 0.0 else t_delta
+            elif t_delta < -comfort_band:
+                sub_reward = abs(t_delta)**self._higher_exponent
+            else:
+                sub_reward = 0.0 if oc > 0.0 else q_tz
+
+            # Weight Thermal Zones without HVAC terminals
+            reward += sub_reward if metadata['hvac'] is not None else sub_reward*self._non_hvac_weight
 
         return -reward
 
