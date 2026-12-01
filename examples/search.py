@@ -14,7 +14,7 @@ from typing import Any, Dict
 
 from rl4bem.envs import LivingLabEnv
 from rl4bem.utils.wrappers import NormalizedSpaceWrapper
-from rl4bem.utils.callbacks import LivingLabSB3Callback
+from rl4bem.utils.callbacks import SB3Callback
 
 
 # Starting point of HPO
@@ -225,7 +225,7 @@ def objective(trial: optuna.Trial, args: argparse.Namespace) -> float:
     ep_len = train_env.env_metadata.get('eval_split_t', None)
     ep_len = train_env.env_metadata['episode_length'] if ep_len is None else ep_len 
     n_timesteps = ep_len*args.n_train_episodes
-    callback = LivingLabSB3Callback(
+    callback = SB3Callback(
         eval_env=NormalizedSpaceWrapper(eval_env),
         eval_freq=max(n_timesteps // args.n_evaluations, 1),
         hpo_trial=trial,

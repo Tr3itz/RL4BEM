@@ -12,9 +12,9 @@ from typing import Dict
 from rl4bem.envs.livinglab_env import LivingLabEnv
 
 
-class LivingLabSB3Callback(BaseCallback):
+class SB3Callback(BaseCallback):
     """
-    Custom `stable_baselines3` callback for `LinvigLabEnv`.
+    Custom `stable_baselines3` callback.
 
     Parameters
     ----------
@@ -126,13 +126,22 @@ class LivingLabSB3Callback(BaseCallback):
             # Console table
             table = []
 
-            # Retrieve KPIs
-            kpis = info['kpis']
-            for k, v in kpis.items():
+            # Retrieve Core KPIs
+            core_kpis = info['kpis']['core']
+            for k, v in core_kpis.items():
                 key = self.READABLE_KPIS[k]
-                table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])
+                table.append(["Core", key, f"{f'{v*100:.2f}' if k == 'discomfort' else f'{v:.2f}'}"])
                 self.kpis_h[k].append(v)                
-                wandb_log.update({f'KPIs/{key}': self.log_fn(self.kpis_h[k])})
+                wandb_log.update({f'Core KPIs/{key}': self.log_fn(self.kpis_h[k])})
+
+            # Retrieve Zone KPIs
+            zone_kpis = info['kpis']['zone']
+            for tz, kpis in zone_kpis.items():
+                for k, v in kpis.items():
+                    key = self.READABLE_KPIS[k]
+                    table.append([tz, key, f"{f'{v*100:.2f}' if k == 'discomfort' else f'{v:.2f}'}"])
+                    self.kpis_h[f'{tz}_{k}'].append(v)
+                    wandb_log.update({f'Zone KPIs/(Zone: {tz}) {key}': self.log_fn(self.kpis_h[f'{tz}_{k}'])})
 
             # Log to wandb   
             if self.wandb:         
@@ -144,7 +153,7 @@ class LivingLabSB3Callback(BaseCallback):
                 f"\n - Reward: {ep_info['r']}"       +
                 f"\n - Length: {ep_info['l']}"
             )
-            print(tabulate(table, headers=['KPI', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
+            print(tabulate(table, headers=['Level', 'KPI', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
 
             # Update episode count
             self.ep_count += 1
@@ -157,27 +166,33 @@ class LivingLabSB3Callback(BaseCallback):
                 deterministic=True
             )
             reward = eval_info['reward']['sum']
-            kpis = eval_info['kpis']
             self.eval_rewards.append(reward)
 
             # Logging artifacts
             table = []
             hr_kpis = {}
 
-            # Retrieve evaluation KPIs
-            for k, v in kpis.items():
+            # Retrieve Core KPIs
+            for k, v in eval_info['kpis']['core'].items():
                 key = self.READABLE_KPIS[k]
-                table.append([key, f"{f'{v*100:.2f}' if k == 'discomfort' else v}"])           
-                hr_kpis.update({key: v})
-            self.eval_kpis.append(hr_kpis)
+                table.append(["Core", key, f"{f'{v*100:.2f}' if k == 'discomfort' else f'{v:.2f}'}"])           
+                hr_kpis.update({f'(Core) {key}': v})
+
+            # Retrieve Zone KPIs
+            for tz, kpis in eval_info['kpis']['zone'].items():
+                for k, v in kpis.items():
+                    key = self.READABLE_KPIS[k]
+                    table.append([tz, key, f"{f'{v*100:.2f}' if k == 'discomfort' else f'{v:.2f}'}"])
+                    hr_kpis.update({f'(Zone: {tz}) {key}': v})
             
-            # Log to wandb   
+            # Log to wandb
+            self.eval_kpis.append(hr_kpis)
             if self.wandb:         
                 wandb.log(data={f'Eval/{kpi}': v for kpi, v in hr_kpis.items()}, step=self.ep_count)
 
             # Log to terminal
             print(f'\nEVALUATION')
-            print(tabulate(table, headers=['KPI', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
+            print(tabulate(table, headers=['Level', 'KPI', 'Value'], tablefmt='pretty', colalign=('left', 'left')))
 
             # Update optuna
             self.eval_idx += 1
