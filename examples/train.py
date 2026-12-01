@@ -14,7 +14,7 @@ from datetime import datetime
 # LivingLab imports
 from rl4bem.envs import LivingLabEnv
 from rl4bem.utils.wrappers import NormalizedSpaceWrapper
-from rl4bem.utils.callbacks import LivingLabSB3Callback
+from rl4bem.utils.callbacks import SB3Callback
 
 
 def parse_arguments():
@@ -25,13 +25,12 @@ def parse_arguments():
     parser.add_argument('--exp_cfgs_path', type=str, nargs='?', help="Path to the default experiment configurations")
 
     # LivingLab configs
-    parser.add_argument('--env_cfgs', type=str, default='../config/envs/livinglab_rome_mahp.json', help="Path to JSON configuration file of the training environment")
+    parser.add_argument('--env_cfgs', type=str, default='../config/envs/livinglab_rome_mshp.json', help="Path to JSON configuration file of the training environment")
 
     # RL configs
     parser.add_argument('--algo', type=str, nargs='?', help="RL Algorithm")
     parser.add_argument('--seed', type=int, default=1, help="Experiment seed")
     parser.add_argument('--n_train_episodes', type=int, default=1000, help="Training episodes")
-    parser.add_argument('--n_eval_episodes', type=int, default=10, help="Evaluation episodes per evaluation run")
     parser.add_argument('--n_evaluations', type=int, default=5, help="Number of evaluation runs")
     parser.add_argument('--render', action='store_true', help="Render the environment")
     parser.add_argument('--render_ep_freq', type=int, help="Episode render frequency")
@@ -123,7 +122,7 @@ def main(args):
     ep_len = train_env.env_metadata.get('eval_split_t', None)
     ep_len = train_env.env_metadata['episode_length'] if ep_len is None else ep_len
     n_timesteps = ep_len*args.n_train_episodes
-    callback = LivingLabSB3Callback(
+    callback = SB3Callback(
         eval_env=NormalizedSpaceWrapper(eval_env),
         eval_freq=max(n_timesteps // args.n_evaluations, 1),
         wandb=args.wandb

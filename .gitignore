@@ -9,4 +9,4 @@
 **/*_custom_rp*.idf
 
 # EnergyPlus output files
-**/ep_output*/*
+**/eplus_out/*
