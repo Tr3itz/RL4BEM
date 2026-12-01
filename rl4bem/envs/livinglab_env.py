@@ -570,7 +570,7 @@ class LivingLabEnv(gym.Env, Environment):
         self._net_electricity_consumption = np.zeros(self.episode_length, dtype=np.float32)
         self._net_electricity_consumption_cost = np.zeros(self.episode_length, dtype=np.float32)
 
-        # Stop any lingering backround process
+        # Stop any lingering background process
         if self.ep_service is not None:
             self.ep_service.stop()
 
@@ -629,10 +629,6 @@ class LivingLabEnv(gym.Env, Environment):
         # Render the environment
         if self.render_step:
             self.render()
-
-        # Stop the EnergyPlus simulation
-        if self.terminated:
-            self.ep_service.stop()
 
         return self.observations(sync=False), reward, self.terminated, self.truncated, self.info
 
