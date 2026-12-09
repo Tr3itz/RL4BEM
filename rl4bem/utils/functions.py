@@ -4,7 +4,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 
 # Utils
-from typing import Union, Tuple, List
+from typing import Optional, Union, Tuple, List
 
 
 class UtilsFunctions:
@@ -39,8 +39,8 @@ class UtilsFunctions:
         indoor_dry_bulb_temperature: np.ndarray, 
         indoor_temperature_setpoint: np.ndarray,
         comfort_band: np.ndarray,
-        occupant_count: np.ndarray,
         time_steps: int,
+        occupant_count: Optional[np.ndarray]=None,
     ):
         """
         Render the current indoor state fo the Living Lab.
@@ -87,19 +87,42 @@ class UtilsFunctions:
             label='Comfort band',
         )
         ax.set_ylabel('[°C]', fontsize=15)
-        # ax.legend(ncols=3, bbox_to_anchor=(0.825, 1.15), fontsize=15)
+        ax.legend(loc='lower left')
 
-        # Energy from battery
-        ax_twin = ax.twinx()
-        ax_twin.bar(range(len(occupant_count)), occupant_count, color='xkcd:cerulean')
-        ax_twin.set_ylabel('Occupant Count [n]', fontsize=15)
-        ax_twin.yaxis.label.set_color('xkcd:cerulean')
+        # Occupancy
+        if occupant_count is not None:
+            ax_twin = ax.twinx()
+            ax_twin.bar(range(len(occupant_count)), occupant_count, color='xkcd:cerulean')
+            ax_twin.set_ylabel('Occupant Count [n]', fontsize=15)
+            ax_twin.yaxis.label.set_color('xkcd:cerulean')
+            
+            # Aligning plots
+            ax.set_ylim(bottom=0)
+            ax_twin.set_ylim(top=ax_twin.get_ylim()[1]*2)
+            _align_yaxis(ax, ax_twin)
         
-        # Aligning plots
-        ax.set_ylim(bottom=0)
-        ax_twin.set_ylim(top=ax_twin.get_ylim()[1]*2)
-        _align_yaxis(ax, ax_twin)
         ax.grid('on')
+
+    @staticmethod
+    def render_source_temperatures(ax: Axes, t_out: np.ndarray, t_ground: np.ndarray):
+        """
+        Render the current readings of thermal source temperatures.
+
+        Parameters
+        ----------
+        :param ax: `matplotlib.Axes`,
+        :type: Axes
+        :param t_out: Outdoor Dry-Bulb Temperature.
+        :type t_out: float
+        :param t_ground: Borehole temperature of the underground water loop.
+        :type t_ground: float
+        """
+        ax.plot(range(len(t_out)), t_out, color='xkcd:light purple', label='Air')
+        ax.plot(range(len(t_ground)), t_ground, color='xkcd:baby blue', label='Water')
+        ax.set_xticklabels([])
+        ax.grid('on')
+        ax.legend(loc='upper left')
+        ax.set_ylabel('[°C]', fontsize=15)
 
     @staticmethod
     def render_device_control(ax: Axes, thermal_demand: np.ndarray, energy_from_battery: np.ndarray, time_steps: int):
@@ -140,7 +163,7 @@ class UtilsFunctions:
             color='xkcd:soft blue',
             alpha=0.2
         )
-        ax.set_ylabel('Thermal Load [kWh]', fontsize=15)
+        ax.set_ylabel('MSHP Load [kWh]', fontsize=15)
         ax.yaxis.label.set_color('xkcd:soft blue')
 
         # Energy from battery
@@ -148,10 +171,11 @@ class UtilsFunctions:
         colors = np.where(energy_from_battery >= 0, 'red', 'green')
         battery_signal = np.abs(energy_from_battery)
         ax_twin.bar(range(len(battery_signal)), battery_signal, color=colors)
-        ax_twin.set_ylabel('Thermal Battery (Dis)Charge [kWh]', fontsize=13)
+        ax_twin.set_ylabel('TES (Dis)Charge [kWh]', fontsize=13)
 
         # Aligning plots
         _align_yaxis(ax, ax_twin)
+        ax.set_xticklabels([])
         ax.plot(np.zeros(time_steps), color='black', linestyle='--')
         ax.grid('on')
 
@@ -193,7 +217,6 @@ class UtilsFunctions:
             alpha=0.1,
             label='Water'
         )
-        # ax.set_ylabel('Source Signal', fontsize=15)
         ax.grid('on')
 
     @staticmethod
