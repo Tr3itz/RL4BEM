@@ -549,7 +549,7 @@ class EnergyPlusService:
     def _set_other_equipment(self):
         # Retrieve current objects from the IDF
         objs = self._idf_obj.idfobjects['OTHEREQUIPMENT']
-        flag = len(objs) > 0 or any(obj.Name == 'LivingLab_Thermal_Demand' for obj in objs)
+        flag = len(objs) > 0 and any(obj.Name == 'LivingLab_Thermal_Demand' for obj in objs)
 
         # Insert the object if missing
         if not flag:
