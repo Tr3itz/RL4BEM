@@ -1,5 +1,5 @@
 # RL4BEM
-Official repository of "RL4BEM: a Framework for Reinforcement Learning in Building Energy Management".
+Official repository of "RL4BEM: a Reinforcement Learning Framework for Building Energy Management".
 
 <div align="center">
     <img src="misc/RL4BEM_vertical_v2.png" width="500">
@@ -8,16 +8,18 @@ Official repository of "RL4BEM: a Framework for Reinforcement Learning in Buildi
 ---
 
 ## Table of Contents
-[1. 📋 Introduction](#introduction)
+[1 📋 Introduction](#1--introduction)
 
-[2. ⚙️ Installation](#installation)
+[2 💿 Installation](#2--installation)
 
-[3. Reults](#results)
+[3 🚀 Quick Start](#3--quick-start)
+
+[4 📊 Reults](#4--results)
 
 ---
 
-## 1. 📋 Introduction
-RL4BEM is a modular _Reinforcement Learning_ (**RL**) environment for _Building Eenergy Management_ (**BEM**). The focus of this framework is to measure the impact of equipment-level automatic control in the context of intelligent buildings.
+## 1 📋 Introduction
+RL4BEM is a modular _Reinforcement Learning_ (*RL*) environment for _Building Eenergy Management_ (**BEM**). The focus of this framework is to measure the impact of equipment-level automatic control in the context of intelligent buildings.
 
 RL4BEM follows the modern [Farama Gymnasium API](https://gymnasium.farama.org/), making it plug-n-play with popular RL libraries (e.g., [Stable-Baselines3](https://stable-baselines3.readthedocs.io/en/master/)).
 
@@ -61,10 +63,10 @@ RL4BEM/
 │       ├── preprocessing.py    # Preprocessing functions for data normalzation
 │       ├── functions.py        # Utils functions (KPIs calculations, rendering, etc.)
 │       ├── wrappers.py         # Wrappers for Observation/Action space normalization
-│       └── rewards.py          # Modular reward calculation
+│       └── reward.py           # Modular reward calculation
 ```
 
-## 2. ⚙️ Installation
+## 2 💿 Installation
 
 ### 2.1 Setup EnergyPlus
 Download a version of [EnergyPlus](https://energyplus.net/downloads) compatible with your device.
@@ -78,13 +80,13 @@ We recommend using a [Miniconda](https://www.anaconda.com/docs/getting-started/m
     conda create -n rl4bem-env python==3.10 -y
     conda activate rl4bem-env
     ```
-3. Setup `RL4BEM`:
+2. Setup `RL4BEM`:
     ```bash
     cd RL4BEM/
     pip install -e .
     ```
 
-## 3. 🚀 Quick Start
+## 3 🚀 Quick Start
 <div align="center">
     <img src="misc/LivingLab_model_bg.png" width="300">
 </div>
@@ -114,7 +116,7 @@ while not done:
 env.close()
 ```
 
-### 2.1 🏗️ Customizing the Environment
+### 3.1 🏗️ Customizing the Environment
 In [config/envs](config/envs) we provide several configurations of the Living Lab we have used to evaluate RL4BEM. You can use them direclty or keep them as a template to define custom JSON configuration files for your custom system. Once you defined your file, you can override the default environment settings:
 
 ```python
@@ -136,10 +138,10 @@ env = gym.make(
 env = LivingLabEnv.from_json(config=path, init=True)
 ```
 
-## 3. 📊 Results
+## 4 📊 Results
 `/examples` containes example scripts illustrative of the training process of RL/RBC agents from Hyper Parameter Optimization until Evaluation. We already provide Reinforcement Learning agents pre-trained on the proposed case study in the `/examples/models` directory.
 
-### 3.1 Training
+### 4.1 Training
 To train a Reinforcement Learning within the proposed framework using our example scripts:
 ```bash
 cd ./examples
@@ -149,7 +151,7 @@ python train.py --env_cfgs="<path_to_json_configuration>" --algo="<SB3_algorithm
 python train.py --env_cfgs="../config/envs/livinglab_rome_full_system_cooling.json" --algo="PPO" --seed=1 --n_train_episodes=1000 --n_evaluations=10
 ```
 
-### 3.2 Evaluation
+### 4.2 Evaluation
 To evaluate a Reinforcement Learning agents trained with `/examples/train.py` run:
 ```bash
 cd ./examples

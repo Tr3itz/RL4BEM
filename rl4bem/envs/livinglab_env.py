@@ -695,8 +695,8 @@ class LivingLabEnv(gym.Env, Environment):
 
         # Indoor State
         if self._heat_pump.source == 'multi':
-            fig1 = plt.figure(figsize=[10,13])
-            gs = gridspec.GridSpec(3, 1, height_ratios=[2, 2, 1])
+            fig1 = plt.figure(figsize=[10,10])
+            gs = gridspec.GridSpec(4, 1, height_ratios=[2, 2, 1, 1])
 
             # Indoor dry-bulb temperature and setpoint
             ax = fig1.add_subplot(gs[0])
@@ -705,7 +705,7 @@ class LivingLabEnv(gym.Env, Environment):
                 indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
                 indoor_temperature_setpoint=self.thermostat.variable['indoor_dry_bulb_temperature_setpoint'][min_t:max_t], 
                 comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
-                occupant_count=self.occupancy.variable[min_t:self.episode_time_step],
+                occupant_count=self._occupancy.variable[min_t:self.episode_time_step] if self._occupancy is not None else None,
                 time_steps=window
             )
                     
@@ -718,10 +718,17 @@ class LivingLabEnv(gym.Env, Environment):
                 time_steps=window
             )
 
-            # MSHP source history
             cx = fig1.add_subplot(gs[2])
-            UtilsFunctions.render_mshp_control(
+            UtilsFunctions.render_source_temperatures(
                 ax=cx,
+                t_out=self._outdoor_dry_bulb_temperature[min_t:self.episode_time_step],
+                t_ground = self._heat_pump.water_loop.borehole_temperature[min_t:self.episode_time_step]
+            )
+
+            # MSHP source history
+            dx = fig1.add_subplot(gs[3])
+            UtilsFunctions.render_mshp_control(
+                ax=dx,
                 mshp_signal=self.heat_pump.source_history[min_t:self.episode_time_step],
                 time_steps=window
             )
@@ -735,7 +742,7 @@ class LivingLabEnv(gym.Env, Environment):
                 indoor_dry_bulb_temperature=self._indoor_dry_bulb_temperature[min_t:self.episode_time_step], 
                 indoor_temperature_setpoint=self.thermostat.variable['indoor_dry_bulb_temperature_setpoint'][min_t:max_t], 
                 comfort_band=np.array([self.thermostat.comfort_band]*window, dtype=np.float32), 
-                occupant_count=self.occupancy.variable[min_t:self.episode_time_step],
+                occupant_count=self._occupancy.variable[min_t:self.episode_time_step] if self._occupancy is not None else None,
                 time_steps=window
             )
             
