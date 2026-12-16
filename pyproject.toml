@@ -5,10 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rl4bem"
 version = "0.1.0"
-description = "Reinforcement Learning for Building Energy Managment"
+description = "Reinforcement Learning Framework for Building Energy Managment"
 readme = "README.md"
 requires-python = ">=3.9"
-authors = [{ name = "anonymous" }]
+authors = [
+    { name = "Tiziano Tezze" }
+    { name = "Alberto Castellini" }
+    { name = "Alessandro Farinelli" }
+]
+maintainers = [{ name = "Tiziano Tezze" }]
 dependencies = [
     "gymnasium>=0.28.1",
     "numpy>=1.21.0",
