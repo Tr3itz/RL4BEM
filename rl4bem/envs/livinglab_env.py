@@ -1006,12 +1006,7 @@ class LivingLabEnv(gym.Env, Environment):
 
                     elif key == 'thermal_demand':
                         if self.heat_pump.source == 'multi':
-                            water_min_temp, water_max_temp = self.heat_pump.water_loop.temperature_bounds(
-                                p_nom=self._heat_pump.nominal_power,
-                                t_target=self._heat_pump.target_temperature,
-                                eta=self._heat_pump.efficiency,
-                                mode=self._heat_pump.efficiency
-                            )
+                            water_min_temp, water_max_temp = self.heat_pump.water_loop.temperature_bounds(mode=self._heat_pump.mode)
                             air_min_temp = self.ep_service.outdoor_dry_bulb_temperature.min()
                             air_max_temp = self.ep_service.outdoor_dry_bulb_temperature.max()
 
@@ -1019,12 +1014,7 @@ class LivingLabEnv(gym.Env, Environment):
                             water_cop_range = self.heat_pump.get_cop(source_temperature=[water_min_temp, water_max_temp])
                             max_cop = max(air_cop_range.max(), water_cop_range.max())
                         elif self.heat_pump.source == 'water':
-                            t_min, t_max = self.heat_pump.water_loop.temperature_bounds(
-                                p_nom=self._heat_pump.nominal_power,
-                                t_target=self._heat_pump.target_temperature,
-                                eta=self._heat_pump.efficiency,
-                                mode=self._heat_pump.efficiency
-                            )
+                            t_min, t_max = self.heat_pump.water_loop.temperature_bounds(mode=self._heat_pump.mode)
                             cop_range = self.heat_pump.get_cop(source_temperature=[t_min, t_max])
                             max_cop = cop_range.max().item()
                         else:
@@ -1042,12 +1032,7 @@ class LivingLabEnv(gym.Env, Environment):
 
                     elif key == 'underground_temperature':
                         if self.heat_pump.water_loop is not None:
-                            t_min, t_max = self.heat_pump.water_loop.temperature_bounds(
-                                p_nom=self._heat_pump.nominal_power,
-                                t_target=self._heat_pump.target_temperature,
-                                eta=self._heat_pump.efficiency,
-                                mode=self._heat_pump.efficiency
-                            )
+                            t_min, t_max = self.heat_pump.water_loop.temperature_bounds(mode=self._heat_pump.mode)
                             low[key] = t_min
                             high[key] = t_max
                         else:
