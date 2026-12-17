@@ -674,7 +674,7 @@ class LivingLabEnv(gym.Env, Environment):
             action = policy.predict(
                 (
                     obs if not names else 
-                    self.observations(synch=False, names=True)
+                    self.observations(sync=False, names=True)
                 ), 
                 **kwargs
             )
@@ -692,13 +692,13 @@ class LivingLabEnv(gym.Env, Environment):
         N = len(self._zones)
         COLS = math.ceil(math.sqrt(N))
         ROWS = round(math.sqrt(N))
-        fig1 = plt.figure(figsize=[7*ROWS, 7*COLS])
+        fig1 = plt.figure(figsize=[7*COLS, 7*ROWS])
         subfigs = fig1.subfigures(nrows=ROWS, ncols=COLS)
-        subfigs = [subfigs] if not isinstance(subfigs, np.ndarray) else subfigs
+        subfigs = [subfigs] if not isinstance(subfigs, np.ndarray) else subfigs.flatten()
         for (tz, sf) in zip(self._zones, subfigs):
             t_in = self._ep_service.get_simulation_variable(
                 key=f'{tz.name}_indoor_dry_bulb_temperature'
-            )[self.controls_per_hour::self.controls_per_hour]
+            )[self._ep_service.timesteps_per_hour//self.controls_per_hour::self._ep_service.timesteps_per_hour//self.controls_per_hour]
             UtilsFunctions.render_thermal_zone(
                 fig=sf,
                 name=tz.name,
@@ -995,7 +995,7 @@ class LivingLabEnv(gym.Env, Environment):
                             p_nom=self._heat_pump.nominal_power,
                             t_target=self._heat_pump.target_temperature,
                             eta=self._heat_pump.efficiency,
-                            mode=self._heat_pump.efficiency
+                            mode=self._heat_pump.mode
                         )
                         low[key] = t_min if min_ is None else min_
                         high[key] = t_max if max_ is None else max_
@@ -1061,13 +1061,9 @@ class LivingLabEnv(gym.Env, Environment):
         thermal_battery_action = actions.pop(0) if self._thermal_battery is not None else None
 
         # Fix zone thermal loads action
-        if sum(actions) > 1.0:
-            zones_load_action = []
-            total_load = 0.0
-            for a in actions:
-                partial_load = min(1.0 - total_load, a) if total_load < 1.0 else 0.0
-                zones_load_action.append(a)
-                total_load += partial_load
+        total_action = sum(actions)
+        if  total_action > 1.0:
+            zones_load_action = [a / total_action for a in actions]
         else:
             zones_load_action = actions
 

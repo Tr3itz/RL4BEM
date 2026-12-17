@@ -118,7 +118,7 @@
         },
         "occupant_count": {
             "active": false,
-            "shared": true
+            "shared": false
         },
         "indoor_dry_bulb_temperature_setpoint": {
             "active": true,

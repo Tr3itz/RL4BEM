@@ -32,7 +32,7 @@ class NormalizedObservationWrapper(ObservationWrapper):
         # Set the normalized observation space
         self.observation_space = spaces.Box(
             low=np.zeros_like(self.env.unwrapped.observation_space.low, dtype=np.float32),
-            high=np.zeros_like(self.env.unwrapped.observation_space.high, dtype=np.float32),
+            high=np.ones_like(self.env.unwrapped.observation_space.high, dtype=np.float32),
             dtype=np.float32
         )
 

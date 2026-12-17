@@ -227,7 +227,9 @@ class ThermalZone(Environment):
         end_t = self.episode_time_step+1 if end_t is None else end_t
 
         # Discomfort
-        indoor_dry_bulb_temperature = self._ep_service.get_simulation_variable(key=f'{self._name}_indoor_dry_bulb_temperature')[self.controls_per_hour::self.controls_per_hour]
+        indoor_dry_bulb_temperature = self._ep_service.get_simulation_variable(
+            key=f'{self._name}_indoor_dry_bulb_temperature'
+            )[self._ep_service.timesteps_per_hour//self.controls_per_hour::self._ep_service.timesteps_per_hour//self.controls_per_hour]
         discomfort, min_temperature_delta, max_temperature_delta, avg_temperature_delta, avg_hot_temperature_delta, avg_cold_temperature_delta = KPIFunctions.discomfort(
             indoor_dry_bulb_temperature=indoor_dry_bulb_temperature[start_t:end_t],
             occupant_count=self.occupancy.variable[start_t:end_t] if self._occupancy is not None else 1,
