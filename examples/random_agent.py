@@ -49,6 +49,8 @@ def inpect_env():
 def random_agent():
 
     env = init_env()
+    env.render_dir = f'{env.ep_service.out_dir}/render'
+    env.render_step_freq = 24
     env = NormalizedSpaceWrapper(env=env)
 
     env.reset()
