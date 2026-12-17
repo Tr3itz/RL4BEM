@@ -258,10 +258,7 @@ class FiniteLineGroundLoop(BaseGroundLoop):
         self._borehole_temperature[t] = temperature
 
     def temperature_bounds(
-            self, 
-            p_nom: float, 
-            t_target: float,
-            eta: float, 
+            self,
             mode: str,  
             doy: Optional[Iterable[int]]=None
         ) -> Tuple[float, float]:
