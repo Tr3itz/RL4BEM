@@ -1,10 +1,11 @@
 # Math and plots
 import numpy as np
 import pandas as pd
+from matplotlib.figure import Figure, SubFigure
 from matplotlib.axes import Axes
 
 # Utils
-from typing import Optional, Union, Tuple, List
+from typing import Optional, Union, Tuple, List, Dict
 
 
 class UtilsFunctions:
@@ -34,32 +35,15 @@ class UtilsFunctions:
         return hourly_arr.sum(axis=1, dtype=arr.dtype)
 
     @staticmethod
-    def render_indoor_state(
-        ax: Axes, 
+    def render_thermal_zone(
+        fig: Union[Figure, SubFigure],
+        name: str,
         indoor_dry_bulb_temperature: np.ndarray, 
         indoor_temperature_setpoint: np.ndarray,
         comfort_band: np.ndarray,
-        time_steps: int,
-        occupant_count: Optional[np.ndarray]=None,
+        thermal_load: np.ndarray,
+        occupancy: Optional[np.ndarray]=None,
     ):
-        """
-        Render the current indoor state fo the Living Lab.
-
-        Parameters
-        ----------
-        :param ax: `matplotlib.Axes`
-        :type: Axes
-        :param indoor_dry_bulb_temperature: Current history of the indoor dry-bulb temperature
-        :type indoor_dry_bulb_temperature: np.ndarray
-        :param indoor_temperature_setpoint: User-defined setpoint throughout simulation.
-        :type indoor_temperature_setpoint: np.ndarray
-        :param comfort_band: Maximum deviation from the setpoint in terms of degrees to define comfort.
-        :type comfort_band: np.ndarray
-        :param occupant_count: Current history of occupants
-        :type occupant_count: np.ndarray
-        :param time_steps: Simulation length
-        :type time_steps: int 
-        """
         def _align_yaxis(ax1: Axes, ax2: Axes):
             y1_lims = ax1.get_ylim()
             y2_lims = ax2.get_ylim()
@@ -73,13 +57,16 @@ class UtilsFunctions:
                 new_top = new_bottom + span
                 ax2.set_ylim(new_bottom, new_top)
 
+        fig.suptitle(name)
+        
         # Current indoor/setpoint dry-bulb temperature
+        ax = fig.add_subplot(2,1,1)
         ax.plot(range(len(indoor_dry_bulb_temperature)), indoor_dry_bulb_temperature, linewidth=3.0, label='Indoor', color='orange')
         ax.plot(range(len(indoor_temperature_setpoint)), indoor_temperature_setpoint, linestyle='--', linewidth=1.5, label='Setpoint', color='green')
 
         # Setpoint and comfort band
         ax.fill_between(
-            range(time_steps),
+            range(len(indoor_temperature_setpoint)),
             indoor_temperature_setpoint + comfort_band,
             indoor_temperature_setpoint - comfort_band,
             color='g',
@@ -87,12 +74,13 @@ class UtilsFunctions:
             label='Comfort band',
         )
         ax.set_ylabel('[°C]', fontsize=15)
-        ax.legend(loc='lower left')
+        ax.legend(loc='upper left')
+        ax.grid('on')
 
         # Occupancy
-        if occupant_count is not None:
+        if occupancy is not None:
             ax_twin = ax.twinx()
-            ax_twin.bar(range(len(occupant_count)), occupant_count, color='xkcd:cerulean')
+            ax_twin.bar(range(len(occupancy)), occupancy, color='xkcd:cerulean')
             ax_twin.set_ylabel('Occupant Count [n]', fontsize=15)
             ax_twin.yaxis.label.set_color('xkcd:cerulean')
             
@@ -100,47 +88,30 @@ class UtilsFunctions:
             ax.set_ylim(bottom=0)
             ax_twin.set_ylim(top=ax_twin.get_ylim()[1]*2)
             _align_yaxis(ax, ax_twin)
+
+        # Thermal demand
+        bx = fig.add_subplot(2,1,2)
+        bx.plot(range(len(thermal_load)), thermal_load, color='xkcd:soft blue')
+        bx.fill_between(
+            range(len(thermal_load)),
+            np.zeros_like(thermal_load),
+            thermal_load,
+            color='xkcd:soft blue',
+            alpha=0.2
+        )
+        bx.set_xlabel('Hours [h]', fontsize=15)
+        bx.set_ylabel('Thermal Load [kWh]', fontsize=15)
+        bx.yaxis.label.set_color('xkcd:soft blue')
+        bx.grid('on')
+
+    @staticmethod
+    def render_system_control(
+        fig: Union[Figure, SubFigure], 
+        thermal_load: np.ndarray,
+        energy_from_battery: np.ndarray,
+        load_components: Dict[str, np.ndarray]
+    ):
         
-        ax.grid('on')
-
-    @staticmethod
-    def render_source_temperatures(ax: Axes, t_out: np.ndarray, t_ground: np.ndarray):
-        """
-        Render the current readings of thermal source temperatures.
-
-        Parameters
-        ----------
-        :param ax: `matplotlib.Axes`,
-        :type: Axes
-        :param t_out: Outdoor Dry-Bulb Temperature.
-        :type t_out: float
-        :param t_ground: Borehole temperature of the underground water loop.
-        :type t_ground: float
-        """
-        ax.plot(range(len(t_out)), t_out, color='xkcd:light purple', label='Air')
-        ax.plot(range(len(t_ground)), t_ground, color='xkcd:baby blue', label='Water')
-        ax.set_xticklabels([])
-        ax.grid('on')
-        ax.legend(loc='upper left')
-        ax.set_ylabel('[°C]', fontsize=15)
-
-    @staticmethod
-    def render_device_control(ax: Axes, thermal_demand: np.ndarray, energy_from_battery: np.ndarray, time_steps: int):
-        """
-        Render the current device control.
-
-        Parameters
-        ----------
-        :param ax: `matplotlib.Axes`
-        :type: Axes
-        :param thermal_demand: Current thermal demand history due to MSHP control.
-        :type thermal_demand: np.ndarray
-        :param energy_from_battery: Current thermal battery energy balance evolution.
-        :type energy_from_battery: np.ndarray
-        :param time_steps: Simulation length
-        :type time_steps: int 
-        """
-
         def _align_yaxis(ax1: Axes, ax2: Axes):
             y1_lims = ax1.get_ylim()
             y2_lims = ax2.get_ylim()
@@ -154,17 +125,23 @@ class UtilsFunctions:
                 new_top = new_bottom + span
                 ax2.set_ylim(new_bottom, new_top)
 
-        # Thermal demand 
-        ax.plot(range(len(thermal_demand)), thermal_demand, color='xkcd:soft blue')
-        ax.fill_between(
-            range(len(thermal_demand)),
-            np.zeros_like(thermal_demand),
-            thermal_demand,
-            color='xkcd:soft blue',
-            alpha=0.2
-        )
+        ax = fig.gca()
+
+        # Thermal load components
+        load_checkpoint = np.zeros_like(thermal_load)
+        for name, load in load_components.items():
+            ax.fill_between(
+                range(len(load)),
+                load_checkpoint,
+                load,
+                label=name,
+                alpha=0.2
+            )
+            load_checkpoint += load
+
+        # Total thermal load 
+        ax.plot(range(len(thermal_load)), thermal_load, color='black', linewidth=2)
         ax.set_ylabel('MSHP Load [kWh]', fontsize=15)
-        ax.yaxis.label.set_color('xkcd:soft blue')
 
         # Energy from battery
         ax_twin = ax.twinx()
@@ -175,87 +152,9 @@ class UtilsFunctions:
 
         # Aligning plots
         _align_yaxis(ax, ax_twin)
-        ax.set_xticklabels([])
-        ax.plot(np.zeros(time_steps), color='black', linestyle='--')
+        ax.plot(np.zeros_like(thermal_load), color='black', linestyle='--')
         ax.grid('on')
-
-    @staticmethod
-    def render_mshp_control(
-        ax: Axes,
-        mshp_signal: np.ndarray,
-        time_steps: int
-    ):
-        """
-        Render heat pump source utilization.
-
-        Parameters
-        ----------
-        :param ax: `matplotlib.Axes`
-        :type: Axes
-        :param mshp_signal: Thermal source utilization history.
-        :type mshp_signal: np.ndarray
-        :param time_steps: Simulation length
-        :type time_steps: int 
-        """
-        signal = np.clip(mshp_signal, 0, 1)
-        # Heat Pump signal
-        ax.plot(np.zeros(time_steps)+0.5, color='black', linestyle='--')
-        ax.plot(range(len(signal)), signal, linewidth=2.0, color='xkcd:orange')
-        ax.fill_between(
-            range(time_steps),
-            np.zeros(time_steps)+0.5,
-            np.ones(time_steps),
-            color='xkcd:light purple',
-            alpha=0.1,
-            label='Air'
-        )
-        ax.fill_between(
-            range(time_steps),
-            np.zeros(time_steps)+0.5,
-            np.zeros(time_steps),
-            color='xkcd:baby blue',
-            alpha=0.1,
-            label='Water'
-        )
-        ax.grid('on')
-
-    @staticmethod
-    def render_battery_control(
-        ax: Axes, 
-        energy_from_battery: np.ndarray,
-        electricity_pricing: np.ndarray,
-        time_steps: int
-    ):
-        """
-        Render battery control against electricity pricing.
-        
-        Parameters
-        ----------
-        :param ax: `matplotlib.Axes`
-        :type: Axes
-        :param energy_from_battery: Current thermal battery energy balance evolution.
-        :type energy_from_battery: np.ndarray
-        :param elecricity_pricing: evolution of the price of electrical enegery consumption.
-        :type elecricity_pricing: np.ndarray
-        :param time_steps: Simulation length
-        :type time_steps: int 
-        """
-        # Electricity pricing 
-        ax.plot(range(len(electricity_pricing)), electricity_pricing, color='xkcd:royal blue')
-        ax.set_ylabel('Electricity Pricing [€/kWh]', fontsize=15)
-        ax.yaxis.label.set_color('xkcd:royal blue')
-        
-        # Energy from battery
-        ax_twin = ax.twinx()
-        colors = np.where(energy_from_battery >= 0, 'red', 'green')
-        battery_signal = np.abs(energy_from_battery)
-        ax_twin.bar(range(len(battery_signal)), battery_signal, color=colors)
-        ax_twin.set_ylabel('Thermal Battery (Dis)Charge [kWh]', fontsize=13)
-        
-        # Aligning plots
-        ax.set_ylim(bottom=0.0)
-        ax.plot(np.zeros(time_steps), color='black', linestyle='--')
-        ax.grid('on')
+        ax.set_xlabel('Hours [h]')  
                     
 
 class KPIFunctions:
